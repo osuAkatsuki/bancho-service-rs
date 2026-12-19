@@ -1,4 +1,5 @@
 use crate::api::RequestContext;
+use crate::common::chat::safe_username;
 use crate::common::context::Context;
 use crate::common::error::{AppError, ServiceResult, unexpected};
 use crate::entities::gamemodes::Gamemode;
@@ -9,12 +10,14 @@ use crate::models::privileges::Privileges;
 use crate::models::sessions::Session;
 use crate::models::users::User;
 use crate::repositories::streams::StreamName;
-use crate::repositories::{ip_logs, sessions, users};
+use crate::repositories::{self, ip_logs, sessions, users};
 use crate::usecases::{
     channels, hardware_logs, location, multiplayer, presences, spectators, stats, streams,
+    wrong_passwords,
 };
 use bancho_protocol::messages::server::UserLogout;
 use chrono::TimeDelta;
+use tracing::warn;
 use uuid::Uuid;
 
 pub const USER_SESSIONS_LIMIT: u64 = 20;
@@ -26,16 +29,25 @@ pub async fn create(ctx: &RequestContext, args: LoginArgs) -> ServiceResult<(Ses
     }
 
     let user = match users::fetch_one_by_username(ctx, &args.identifier).await {
-        Ok(user) => user,
-        Err(sqlx::Error::RowNotFound) => return Err(AppError::SessionsInvalidCredentials),
+        Ok(user) => Some(user),
+        Err(sqlx::Error::RowNotFound) => None,
         Err(e) => return unexpected(e),
     };
 
-    if !bcrypt::verify(&args.secret, &user.password_md5)
-        .map_err(|_| AppError::SessionsInvalidCredentials)?
-    {
-        return Err(AppError::SessionsInvalidCredentials);
+    let ip_address = ctx.request_ip.ip_addr;
+    let user_id = user.as_ref().map(|user| user.id);
+    if !wrong_passwords::may_try(ctx, ip_address, user_id).await? {
+        warn!(user_id, "Refused a login after too many wrong passwords");
+        return Err(AppError::SessionsTooManyWrongPasswords);
     }
+
+    let Some(user) =
+        user.filter(|user| bcrypt::verify(&args.secret, &user.password_md5).unwrap_or(false))
+    else {
+        let username_safe = safe_username(&args.identifier);
+        repositories::wrong_passwords::add(ctx, ip_address, &username_safe, &args.secret).await?;
+        return Err(AppError::SessionsInvalidCredentials);
+    };
 
     let mut user = User::try_from(user)?;
     if !user.privileges.contains(Privileges::CanLogin)
@@ -51,7 +63,6 @@ pub async fn create(ctx: &RequestContext, args: LoginArgs) -> ServiceResult<(Ses
         return Err(AppError::UnsupportedClientVersion);
     }
 
-    let ip_address = ctx.request_ip.ip_addr;
     let user_verification_pending = user.privileges.is_pending_verification();
 
     ip_logs::create(ctx, user.user_id, ip_address).await?;

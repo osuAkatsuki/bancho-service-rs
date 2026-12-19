@@ -61,6 +61,7 @@ pub enum AppError {
 
     SessionsLoginForbidden,
     SessionsInvalidCredentials,
+    SessionsTooManyWrongPasswords,
     SessionsNotFound,
     SessionsLimitReached,
 
@@ -125,6 +126,7 @@ impl AppError {
 
             AppError::SessionsLoginForbidden => "sessions.login_forbidden",
             AppError::SessionsInvalidCredentials => "sessions.invalid_credentials",
+            AppError::SessionsTooManyWrongPasswords => "sessions.too_many_wrong_passwords",
             AppError::SessionsNotFound => "sessions.not_found",
             AppError::SessionsLimitReached => "sessions.limit_reached",
 
@@ -194,6 +196,9 @@ impl AppError {
             AppError::SessionsInvalidCredentials => {
                 "You have entered an invalid username or password."
             }
+            AppError::SessionsTooManyWrongPasswords => {
+                "There were too many wrong passwords from your network. Please try again in an hour."
+            }
             AppError::SessionsNotFound => "This user is currently not online",
             AppError::SessionsLimitReached => {
                 "You have reached the max amount of logins. Please wait a few minutes or log out in other clients."
@@ -241,7 +246,9 @@ impl AppError {
             | AppError::UsersNotFound
             | AppError::ScoresNotFound
             | AppError::SessionsNotFound => StatusCode::NOT_FOUND,
-            AppError::MessagesUserAutoSilenced => StatusCode::TOO_MANY_REQUESTS,
+            AppError::MessagesUserAutoSilenced | AppError::SessionsTooManyWrongPasswords => {
+                StatusCode::TOO_MANY_REQUESTS
+            }
 
             AppError::Unexpected | AppError::InternalServerError(_) => {
                 StatusCode::INTERNAL_SERVER_ERROR

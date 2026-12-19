@@ -27,6 +27,7 @@ const WELCOME_MESSAGE: &str = r#"
 fn login_error(e: AppError) -> BanchoResponse {
     let login_error = match e {
         AppError::SessionsInvalidCredentials => LoginError::InvalidCredentials,
+        AppError::SessionsTooManyWrongPasswords => LoginError::InvalidCredentials,
         AppError::ClientTooOld => LoginError::OldVersion,
         AppError::SessionsLoginForbidden => LoginError::InvalidCredentials,
         AppError::SessionsLimitReached => LoginError::OldVersion,

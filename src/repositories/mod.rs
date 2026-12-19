@@ -19,3 +19,4 @@ pub mod streams;
 pub mod tillerino;
 pub mod user_reports;
 pub mod users;
+pub mod wrong_passwords;
