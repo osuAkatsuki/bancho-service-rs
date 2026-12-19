@@ -43,7 +43,7 @@ pub async fn create(ctx: &RequestContext, args: LoginArgs) -> ServiceResult<(Ses
     let user = user
         .filter(|user| bcrypt::verify(&args.secret, &user.password_md5).unwrap_or(false))
         .ok_or(AppError::SessionsInvalidCredentials)?;
-    wrong_passwords::attempt_succeeded(ctx, &attempt).await?;
+    attempt.undo(ctx).await?;
 
     let mut user = User::try_from(user)?;
     if !user.privileges.contains(Privileges::CanLogin)
