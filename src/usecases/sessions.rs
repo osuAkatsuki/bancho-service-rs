@@ -10,14 +10,13 @@ use crate::models::privileges::Privileges;
 use crate::models::sessions::Session;
 use crate::models::users::User;
 use crate::repositories::streams::StreamName;
-use crate::repositories::{self, ip_logs, sessions, users};
+use crate::repositories::{ip_logs, sessions, users};
 use crate::usecases::{
     channels, hardware_logs, location, multiplayer, presences, spectators, stats, streams,
     wrong_passwords,
 };
 use bancho_protocol::messages::server::UserLogout;
 use chrono::TimeDelta;
-use tracing::warn;
 use uuid::Uuid;
 
 pub const USER_SESSIONS_LIMIT: u64 = 20;
@@ -36,18 +35,15 @@ pub async fn create(ctx: &RequestContext, args: LoginArgs) -> ServiceResult<(Ses
 
     let ip_address = ctx.request_ip.ip_addr;
     let user_id = user.as_ref().map(|user| user.id);
-    if !wrong_passwords::may_try(ctx, ip_address, user_id).await? {
-        warn!(user_id, "Refused a login after too many wrong passwords");
-        return Err(AppError::SessionsTooManyWrongPasswords);
-    }
+    let username_safe = safe_username(&args.identifier);
+    let attempt =
+        wrong_passwords::begin_attempt(ctx, ip_address, user_id, &username_safe, &args.secret)
+            .await?;
 
-    let Some(user) =
-        user.filter(|user| bcrypt::verify(&args.secret, &user.password_md5).unwrap_or(false))
-    else {
-        let username_safe = safe_username(&args.identifier);
-        repositories::wrong_passwords::add(ctx, ip_address, &username_safe, &args.secret).await?;
-        return Err(AppError::SessionsInvalidCredentials);
-    };
+    let user = user
+        .filter(|user| bcrypt::verify(&args.secret, &user.password_md5).unwrap_or(false))
+        .ok_or(AppError::SessionsInvalidCredentials)?;
+    wrong_passwords::attempt_succeeded(ctx, &attempt).await?;
 
     let mut user = User::try_from(user)?;
     if !user.privileges.contains(Privileges::CanLogin)

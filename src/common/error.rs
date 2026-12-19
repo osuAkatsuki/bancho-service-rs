@@ -197,7 +197,7 @@ impl AppError {
                 "You have entered an invalid username or password."
             }
             AppError::SessionsTooManyWrongPasswords => {
-                "There were too many wrong passwords from your network. Please try again in an hour."
+                "There were too many wrong passwords. Please try again in an hour, or log in to the website first."
             }
             AppError::SessionsNotFound => "This user is currently not online",
             AppError::SessionsLimitReached => {

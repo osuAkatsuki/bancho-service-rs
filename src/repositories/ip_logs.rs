@@ -14,12 +14,10 @@ pub async fn create<C: Context>(ctx: &C, user_id: i64, ip_addr: IpAddr) -> sqlx:
     Ok(())
 }
 
-/// Whether the user has logged in from the address before.
-pub async fn exists<C: Context>(ctx: &C, user_id: i64, ip_addr: IpAddr) -> sqlx::Result<bool> {
-    const QUERY: &str = "SELECT EXISTS(SELECT 1 FROM ip_user WHERE userid = ? AND ip = ?)";
-    sqlx::query_scalar(QUERY)
+/// The addresses the user has logged in from.
+pub async fn fetch_ip_addresses<C: Context>(ctx: &C, user_id: i64) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar("SELECT ip FROM ip_user WHERE userid = ?")
         .bind(user_id)
-        .bind(ip_addr.to_string())
-        .fetch_one(ctx.db())
+        .fetch_all(ctx.db())
         .await
 }
