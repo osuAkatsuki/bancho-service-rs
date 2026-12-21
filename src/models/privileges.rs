@@ -35,6 +35,18 @@ bitflags! {
 }
 
 impl Privileges {
+    /// Whether staff with these privileges may act against a player who has the other ones: only if that player has no
+    /// staff privilege that they lack. Being a player, a supporter or verified gives no rank.
+    pub fn may_act_on(&self, target: Privileges) -> bool {
+        let staff = Privileges::all()
+            - (Privileges::PubliclyVisible
+                | Privileges::CanLogin
+                | Privileges::Donator
+                | Privileges::PendingVerification
+                | Privileges::AkatsukiPlus);
+        (target & staff).difference(*self).is_empty()
+    }
+
     pub fn is_publicly_visible(&self) -> bool {
         self.contains(Privileges::PubliclyVisible)
     }
@@ -91,5 +103,31 @@ impl Privileges {
         }
 
         privileges
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn staff_may_only_act_on_players_who_have_no_staff_privilege_they_lack() {
+        let player = Privileges::PubliclyVisible | Privileges::CanLogin;
+        let supporter = player | Privileges::Donator | Privileges::AkatsukiPlus;
+        let moderator = player
+            | Privileges::AdminAccessPanel
+            | Privileges::AdminChatMod
+            | Privileges::AdminSilenceUsers;
+        let admin = moderator
+            | Privileges::AdminManageBans
+            | Privileges::AdminKickUsers
+            | Privileges::AdminCaker;
+
+        assert!(moderator.may_act_on(player));
+        assert!(moderator.may_act_on(supporter));
+        assert!(moderator.may_act_on(moderator));
+        assert!(admin.may_act_on(moderator));
+        assert!(!moderator.may_act_on(admin));
+        assert!(!moderator.may_act_on(player | Privileges::AdminManageBeatmaps));
     }
 }

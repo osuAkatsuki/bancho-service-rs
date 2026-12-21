@@ -15,6 +15,10 @@ use bancho_protocol::structures::IrcMessage;
 use bancho_service_macros::{FromCommandArgs, command};
 use std::time::Duration;
 
+/// The answer to a staff member who tries to act on someone with staff privileges that they lack.
+const OUTRANKED: &str =
+    "You can't do this to a player who has staff privileges that you don't have.";
+
 #[derive(Debug, FromCommandArgs)]
 pub struct EditMapArgs {
     pub action: String,
@@ -172,6 +176,9 @@ pub struct RemoveBNArgs {
 )]
 pub async fn remove_bn<C: Context>(ctx: &C, sender: &Session, args: RemoveBNArgs) -> CommandResult {
     let target_user = users::fetch_one_by_username_safe(ctx, &args.safe_username).await?;
+    if !sender.privileges.may_act_on(target_user.privileges) {
+        return Ok(Some(OUTRANKED.to_owned()));
+    }
 
     // Remove BN privileges
     let new_privileges = target_user.privileges
@@ -225,6 +232,9 @@ pub async fn kick<C: Context>(ctx: &C, sender: &Session, args: KickArgs) -> Comm
         .await?
         .peekable();
     let target_user_id = match target_sessions.peek() {
+        Some(session) if !sender.privileges.may_act_on(session.privileges) => {
+            return Ok(Some(OUTRANKED.to_owned()));
+        }
         Some(session) => session.user_id,
         None => return Ok(Some("Target not online.".to_owned())),
     };
@@ -260,6 +270,9 @@ pub struct BanArgs {
 )]
 pub async fn ban_user<C: Context>(ctx: &C, sender: &Session, args: BanArgs) -> CommandResult {
     let target_user = users::fetch_one_by_username_safe(ctx, &args.safe_username).await?;
+    if !sender.privileges.may_act_on(target_user.privileges) {
+        return Ok(Some(OUTRANKED.to_owned()));
+    }
 
     // Ban the user (remove login privileges)
     users::ban_user(ctx, target_user.user_id).await?;
@@ -340,6 +353,9 @@ pub async fn restrict_user<C: Context>(
     args: RestrictArgs,
 ) -> CommandResult {
     let target_user = users::fetch_one_by_username_safe(ctx, &args.safe_username).await?;
+    if !sender.privileges.may_act_on(target_user.privileges) {
+        return Ok(Some(OUTRANKED.to_owned()));
+    }
 
     // Restrict the user (remove publicly visible privileges)
     users::restrict_user(ctx, target_user.user_id).await?;
@@ -425,6 +441,9 @@ pub struct FreezeArgs {
 )]
 pub async fn freeze_user<C: Context>(ctx: &C, sender: &Session, args: FreezeArgs) -> CommandResult {
     let target_user = users::fetch_one_by_username_safe(ctx, &args.safe_username).await?;
+    if !sender.privileges.may_act_on(target_user.privileges) {
+        return Ok(Some(OUTRANKED.to_owned()));
+    }
 
     // Check if user is already frozen
     if target_user.frozen {
@@ -510,6 +529,9 @@ pub async fn whitelist_user<C: Context>(
     }
 
     let target_user = users::fetch_one_by_username_safe(ctx, &args.safe_username).await?;
+    if !sender.privileges.may_act_on(target_user.privileges) {
+        return Ok(Some(OUTRANKED.to_owned()));
+    }
 
     // Update whitelist status
     users::update_user_whitelist(ctx, target_user.user_id, args.bit).await?;
@@ -551,6 +573,9 @@ pub async fn silence_user<C: Context>(
     args: SilenceArgs,
 ) -> CommandResult {
     let target_user = users::fetch_one_by_username_safe(ctx, &args.safe_username).await?;
+    if !sender.privileges.may_act_on(target_user.privileges) {
+        return Ok(Some(OUTRANKED.to_owned()));
+    }
 
     // Silence the user
     users::silence_user(
