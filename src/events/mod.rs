@@ -57,7 +57,9 @@ use bancho_protocol::messages::{Message, MessageHeader, MessageType};
 use bancho_protocol::serde::{BinaryDeserialize, BinaryReader};
 use tracing::warn;
 
-/// Far more than a game sends in one request.
+/// Far more than a game sends in one request. The first bounds the work, the second the memory: one event can be
+/// answered with a thousand players.
+const MAX_EVENTS_PER_REQUEST: usize = 1000;
 const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 
 const RECONNECT_DELAY: u32 = 750;
@@ -196,8 +198,15 @@ pub async fn handle_events(
         Ok(events) => events,
         Err(e) => return BanchoResponse::error(Some(session.session_id), e),
     };
+    if events.events.len() > MAX_EVENTS_PER_REQUEST {
+        warn!(
+            user_id = session.user_id,
+            events = events.events.len(),
+            "Handling only the first events of a request with too many"
+        );
+    }
     let mut response_data = vec![];
-    for event in events.events {
+    for event in events.events.into_iter().take(MAX_EVENTS_PER_REQUEST) {
         // A request can hold many events, each answered with up to a thousand players. The rest of it isn't handled.
         if response_data.len() > MAX_RESPONSE_BYTES {
             warn!(
