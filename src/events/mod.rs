@@ -57,6 +57,9 @@ use bancho_protocol::messages::{Message, MessageHeader, MessageType};
 use bancho_protocol::serde::{BinaryDeserialize, BinaryReader};
 use tracing::warn;
 
+/// Far more than a game sends in one request.
+const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+
 const RECONNECT_DELAY: u32 = 750;
 pub async fn handle_request(ctx: &RequestContext, request: BanchoRequest) -> BanchoResponse {
     match request {
@@ -195,6 +198,14 @@ pub async fn handle_events(
     };
     let mut response_data = vec![];
     for event in events.events {
+        // A request can hold many events, each answered with up to a thousand players. The rest of it isn't handled.
+        if response_data.len() > MAX_RESPONSE_BYTES {
+            warn!(
+                user_id = session.user_id,
+                "Stopped handling a request whose answer is too large"
+            );
+            break;
+        }
         let event_type = event.event_type;
         match handle_event(ctx, &mut session, event).await {
             Ok(None) => (),
