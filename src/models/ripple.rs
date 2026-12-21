@@ -1,3 +1,4 @@
+use crate::entities::dan_attempts::FinishedDanAttempt;
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -16,6 +17,15 @@ pub struct IsVerifiedArgs {
 pub struct FetchPlayerMatchDetailsArgs {
     #[serde(rename = "id")]
     pub user_id: i64,
+}
+
+#[derive(Deserialize)]
+pub struct FetchFinishedDanAttemptArgs {
+    #[serde(rename = "k")]
+    pub key: String,
+    #[serde(rename = "id")]
+    pub user_id: i64,
+    pub beatmap_md5: String,
 }
 
 #[derive(Deserialize)]
@@ -101,4 +111,11 @@ pub struct PlayerMatchDetailsResponse {
     #[serde(flatten)]
     pub base: BaseSuccessData,
     pub result: Option<PlayerMatchDetails>,
+}
+
+#[derive(Default, Serialize)]
+pub struct FinishedDanAttemptResponse {
+    #[serde(flatten)]
+    pub base: BaseSuccessData,
+    pub result: Option<FinishedDanAttempt>,
 }

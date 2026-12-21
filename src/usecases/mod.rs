@@ -2,6 +2,7 @@ pub mod badges;
 pub mod bancho_settings;
 pub mod beatmaps;
 pub mod channels;
+pub mod dan_attempts;
 pub mod hardware_logs;
 pub mod location;
 pub mod match_events;
