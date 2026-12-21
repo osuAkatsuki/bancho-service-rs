@@ -106,10 +106,14 @@ pub async fn fetch_one<C: Context>(ctx: &C, user_id: i64) -> ServiceResult<Prese
     }
 }
 
+/// More players than a client shows at once. A request may name each of them once; others are left out.
+const MAX_PRESENCES_PER_REQUEST: usize = 1024;
+
 pub async fn fetch_multiple<C: Context>(
     ctx: &C,
     user_ids: &[i32],
 ) -> ServiceResult<Vec<(i32, Option<Presence>)>> {
+    let user_ids = &first_unique(user_ids, MAX_PRESENCES_PER_REQUEST);
     match presences::fetch_multiple(ctx, user_ids).await {
         Ok(presences) => user_ids
             .iter()
@@ -121,6 +125,17 @@ pub async fn fetch_multiple<C: Context>(
             .collect(),
         Err(e) => unexpected(e),
     }
+}
+
+/// The first `max` different ids, in their order.
+fn first_unique(user_ids: &[i32], max: usize) -> Vec<i32> {
+    let mut seen = std::collections::HashSet::new();
+    user_ids
+        .iter()
+        .copied()
+        .filter(|user_id| seen.insert(*user_id))
+        .take(max)
+        .collect()
 }
 
 pub async fn fetch_user_ids<C: Context>(ctx: &C) -> ServiceResult<Vec<i32>> {
@@ -148,5 +163,18 @@ pub async fn delete<C: Context>(ctx: &C, user_id: i64) -> ServiceResult<()> {
     match presences::delete(ctx, user_id).await {
         Ok(_) => Ok(()),
         Err(e) => unexpected(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn asks_for_each_player_once_and_for_no_more_than_the_limit() {
+        assert_eq!(first_unique(&[3, 1, 3, 2, 1], 10), vec![3, 1, 2]);
+        assert_eq!(first_unique(&[7; 100_000], 10), vec![7]);
+        let many: Vec<i32> = (0..5000).collect();
+        assert_eq!(first_unique(&many, MAX_PRESENCES_PER_REQUEST).len(), 1024);
     }
 }

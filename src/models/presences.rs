@@ -16,11 +16,14 @@ pub struct PresenceAction {
     pub mode: Gamemode,
 }
 
+/// Longer than any beatmap's name. Every request for a player's presence sends it again.
+const MAX_INFO_TEXT_CHARS: usize = 256;
+
 impl PresenceAction {
     pub fn from(action: UserAction<'_>) -> Self {
         Self {
             action: action.action,
-            info_text: action.info_text.to_string(),
+            info_text: action.info_text.chars().take(MAX_INFO_TEXT_CHARS).collect(),
             beatmap_md5: action.beatmap_md5.to_string(),
             beatmap_id: action.beatmap_id,
             mods: action.mods,
