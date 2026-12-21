@@ -40,7 +40,7 @@ pub async fn fetch_friends<C: Context>(ctx: &C, user_id: i64) -> sqlx::Result<Ve
 }
 
 pub async fn add_friend<C: Context>(ctx: &C, user_id: i64, to_add: i64) -> sqlx::Result<()> {
-    const QUERY: &str = "INSERT INTO users_relationships (user1, user2) VALUES (?, ?)";
+    const QUERY: &str = "INSERT IGNORE INTO users_relationships (user1, user2) VALUES (?, ?)";
     sqlx::query(QUERY)
         .bind(user_id)
         .bind(to_add)
