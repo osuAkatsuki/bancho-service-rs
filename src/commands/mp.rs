@@ -349,7 +349,8 @@ pub async fn start<C: Context>(
                 match_id,
                 TimerType::MatchStart,
                 args.timer_duration.as_secs(),
-            );
+            )
+            .await?;
             Ok(Some(format!(
                 "Countdown started. Match starts in {:?} second(s).",
                 args.timer_duration.as_secs(),
@@ -799,7 +800,7 @@ pub async fn timer<C: Context>(ctx: &C, sender: &Session, args: TimerArgs) -> Co
         return Err(AppError::MultiplayerUnauthorized);
     }
 
-    multiplayer::start_timer(ctx, match_id, TimerType::Regular, timer_seconds);
+    multiplayer::start_timer(ctx, match_id, TimerType::Regular, timer_seconds).await?;
     Ok(Some(format!(
         "Countdown started. Ends in {timer_seconds} second(s)."
     )))

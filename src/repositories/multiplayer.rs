@@ -32,6 +32,11 @@ fn make_timer_key(match_id: i64, timer_type: TimerType) -> String {
     }
 }
 
+/// Which task counts a countdown down. Another one that still runs after an abort sees that it isn't the one.
+fn make_timer_owner_key(match_id: i64, timer_type: TimerType) -> String {
+    format!("{}:owner", make_timer_key(match_id, timer_type))
+}
+
 pub async fn create<C: Context>(
     ctx: &C,
     host_identity: SessionIdentity,
@@ -110,6 +115,10 @@ pub async fn delete<C: Context>(ctx: &C, match_id: i64) -> anyhow::Result<()> {
         .del(timer_key)
         .ignore()
         .del(start_timer_key)
+        .ignore()
+        .del(make_timer_owner_key(match_id, TimerType::Regular))
+        .ignore()
+        .del(make_timer_owner_key(match_id, TimerType::MatchStart))
         .ignore()
         .hdel(KEY, match_id)
         .ignore()
@@ -346,27 +355,37 @@ pub async fn clear_referees<C: Context>(ctx: &C, match_id: i64) -> anyhow::Resul
 
 // Timers
 
-pub async fn set_timer<C: Context>(
+/// Sets a countdown and the task that runs it, unless one of the same type is running in the match. Returns whether
+/// it was set.
+pub async fn set_timer_if_none<C: Context>(
     ctx: &C,
     match_id: i64,
     timer_type: TimerType,
     seconds: u64,
-) -> anyhow::Result<()> {
+    owner: &str,
+) -> anyhow::Result<bool> {
     let mut redis = ctx.redis().await?;
-    let timer_key = make_timer_key(match_id, timer_type);
-    let _: () = redis.set(timer_key, seconds).await?;
-    Ok(())
+    let set: bool = redis
+        .set_nx(make_timer_key(match_id, timer_type), seconds)
+        .await?;
+    if set {
+        let _: () = redis
+            .set(make_timer_owner_key(match_id, timer_type), owner)
+            .await?;
+    }
+    Ok(set)
 }
 
-pub async fn get_timer<C: Context>(
+/// The task that runs the match's countdown of this type, if one is running.
+pub async fn fetch_timer_owner<C: Context>(
     ctx: &C,
     match_id: i64,
     timer_type: TimerType,
-) -> anyhow::Result<Option<i64>> {
+) -> anyhow::Result<Option<String>> {
     let mut redis = ctx.redis().await?;
-    let timer_key = make_timer_key(match_id, timer_type);
-    let remaining_seconds = redis.get(timer_key).await?;
-    Ok(remaining_seconds)
+    Ok(redis
+        .get(make_timer_owner_key(match_id, timer_type))
+        .await?)
 }
 
 pub async fn decrease_timer<C: Context>(
@@ -387,7 +406,8 @@ pub async fn abort_timer<C: Context>(
 ) -> anyhow::Result<()> {
     let mut redis = ctx.redis().await?;
     let timer_key = make_timer_key(match_id, timer_type);
-    let _: () = redis.del(timer_key).await?;
+    let owner_key = make_timer_owner_key(match_id, timer_type);
+    let _: () = redis.del(&[timer_key, owner_key]).await?;
     Ok(())
 }
 

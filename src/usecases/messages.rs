@@ -93,7 +93,7 @@ pub async fn send<C: Context>(
     }
 
     let message_content = message_content.trim();
-    if message_content.is_empty() && message_content.len() > 500 {
+    if !has_valid_length(message_content) {
         return Err(AppError::MessagesInvalidLength);
     }
 
@@ -183,5 +183,27 @@ pub async fn check_private_dms<C: Context>(
         Ok(_) => Ok(()),
         Err(AppError::RelationshipsNotFound) => Err(AppError::InteractionBlocked),
         Err(e) => Err(e),
+    }
+}
+
+/// Longer than anybody writes by hand, and still fits the column (`messages.content` is `varchar(2048)`).
+const MAX_MESSAGE_CHARS: usize = 2000;
+
+/// Not empty, and not too long. Characters, not bytes, so that it's as long in every language.
+fn has_valid_length(message_content: &str) -> bool {
+    !message_content.is_empty() && message_content.chars().count() <= MAX_MESSAGE_CHARS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refuses_empty_and_too_long_messages() {
+        assert!(!has_valid_length(""));
+        assert!(has_valid_length("hi"));
+        assert!(has_valid_length(&"a".repeat(2000)));
+        assert!(!has_valid_length(&"a".repeat(2001)));
+        assert!(has_valid_length(&"あ".repeat(2000)));
     }
 }
