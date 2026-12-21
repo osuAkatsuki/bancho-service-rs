@@ -1156,22 +1156,32 @@ pub async fn get_referees<C: Context>(ctx: &C, match_id: i64) -> ServiceResult<V
     Ok(referees)
 }
 
-pub fn start_timer<C: Context>(ctx: &C, match_id: i64, timer_type: TimerType, seconds: u64) {
-    let state = AppState::from_ctx(ctx);
-    tokio::spawn(async move {
-        if let Err(e) = run_timer(state, match_id, timer_type, seconds).await {
-            error!("Error running timer: {e:?}");
-        }
-    });
-}
+/// Each countdown is a task that runs until it ends.
+const MAX_TIMER_SECONDS: u64 = 60 * 60;
 
-async fn run_timer<C: Context>(
-    ctx: C,
+pub async fn start_timer<C: Context>(
+    ctx: &C,
     match_id: i64,
     timer_type: TimerType,
     seconds: u64,
 ) -> ServiceResult<()> {
-    multiplayer::set_timer(&ctx, match_id, timer_type, seconds).await?;
+    if seconds > MAX_TIMER_SECONDS {
+        return Err(AppError::MultiplayerTimerTooLong);
+    }
+    // One countdown of each type per match, so that tasks don't pile up and count the same timer down.
+    if !multiplayer::set_timer_if_none(ctx, match_id, timer_type, seconds).await? {
+        return Err(AppError::MultiplayerTimerRunning);
+    }
+    let state = AppState::from_ctx(ctx);
+    tokio::spawn(async move {
+        if let Err(e) = run_timer(state, match_id, timer_type).await {
+            error!("Error running timer: {e:?}");
+        }
+    });
+    Ok(())
+}
+
+async fn run_timer<C: Context>(ctx: C, match_id: i64, timer_type: TimerType) -> ServiceResult<()> {
     let mut interval = tokio::time::interval(Duration::from_secs(1));
     interval.tick().await;
     loop {

@@ -93,7 +93,7 @@ pub async fn send<C: Context>(
     }
 
     let message_content = message_content.trim();
-    if message_content.is_empty() && message_content.len() > 500 {
+    if !has_valid_length(message_content) {
         return Err(AppError::MessagesInvalidLength);
     }
 
@@ -183,5 +183,24 @@ pub async fn check_private_dms<C: Context>(
         Ok(_) => Ok(()),
         Err(AppError::RelationshipsNotFound) => Err(AppError::InteractionBlocked),
         Err(e) => Err(e),
+    }
+}
+
+/// Not empty, and at most 500 characters. Characters, not bytes, so that it's as long in every language.
+fn has_valid_length(message_content: &str) -> bool {
+    !message_content.is_empty() && message_content.chars().count() <= 500
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refuses_empty_and_too_long_messages() {
+        assert!(!has_valid_length(""));
+        assert!(has_valid_length("hi"));
+        assert!(has_valid_length(&"a".repeat(500)));
+        assert!(!has_valid_length(&"a".repeat(501)));
+        assert!(has_valid_length(&"あ".repeat(500)));
     }
 }

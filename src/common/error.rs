@@ -50,6 +50,8 @@ pub enum AppError {
     MultiplayerInvalidSlotID,
     MultiplayerSlotNotFound,
     MultiplayerUserNotInMatch,
+    MultiplayerTimerRunning,
+    MultiplayerTimerTooLong,
 
     PresencesNotFound,
 
@@ -115,6 +117,8 @@ impl AppError {
             AppError::MultiplayerInvalidSlotID => "multiplayer.invalid_slot_id",
             AppError::MultiplayerSlotNotFound => "multiplayer.slot_not_found",
             AppError::MultiplayerUserNotInMatch => "multiplayer.user_not_in_match",
+            AppError::MultiplayerTimerRunning => "multiplayer.timer_running",
+            AppError::MultiplayerTimerTooLong => "multiplayer.timer_too_long",
 
             AppError::PresencesNotFound => "presences.not_found",
 
@@ -183,6 +187,10 @@ impl AppError {
             AppError::MultiplayerInvalidSlotID => "The slot id is invalid.",
             AppError::MultiplayerSlotNotFound => "The slot could not be found.",
             AppError::MultiplayerUserNotInMatch => "The user is not in this match.",
+            AppError::MultiplayerTimerRunning => {
+                "A countdown is already running. Stop it first, with !mp aborttimer or !mp abort."
+            }
+            AppError::MultiplayerTimerTooLong => "A countdown can last an hour at most.",
 
             AppError::PresencesNotFound => "Presence not found",
 
@@ -216,6 +224,8 @@ impl AppError {
             | AppError::CommandsInvalidArgument(_)
             | AppError::MessagesInvalidLength
             | AppError::MultiplayerInvalidSlotID
+            | AppError::MultiplayerTimerRunning
+            | AppError::MultiplayerTimerTooLong
             | AppError::StreamsInvalidKey => StatusCode::BAD_REQUEST,
 
             AppError::Unauthorized

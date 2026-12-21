@@ -346,16 +346,16 @@ pub async fn clear_referees<C: Context>(ctx: &C, match_id: i64) -> anyhow::Resul
 
 // Timers
 
-pub async fn set_timer<C: Context>(
+/// Sets a countdown, unless one of the same type is running in the match. Returns whether it was set.
+pub async fn set_timer_if_none<C: Context>(
     ctx: &C,
     match_id: i64,
     timer_type: TimerType,
     seconds: u64,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<bool> {
     let mut redis = ctx.redis().await?;
     let timer_key = make_timer_key(match_id, timer_type);
-    let _: () = redis.set(timer_key, seconds).await?;
-    Ok(())
+    Ok(redis.set_nx(timer_key, seconds).await?)
 }
 
 pub async fn get_timer<C: Context>(
