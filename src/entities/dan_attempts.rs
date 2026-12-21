@@ -12,7 +12,9 @@ pub struct DanWatch {
 /// What the bot has seen of one attempt. Retrying starts another one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DanAttempt {
-    /// Up to where the song was seen. None if it may be anywhere next, which is after skipping the intro.
+    /// The number of the last bundle of frames. They count up, so a jump means that some got lost.
+    pub last_sequence: Option<u16>,
+    /// Up to where the song was seen. None after skipping the intro, until it's known where the song went on.
     pub seen_until_ms: Option<i32>,
     /// How late the song was compared to the clock, when it was the least late. Only differences between delays of the
     /// same attempt mean something. None until there were frames.
@@ -24,6 +26,7 @@ pub struct DanAttempt {
 impl Default for DanAttempt {
     fn default() -> Self {
         Self {
+            last_sequence: None,
             seen_until_ms: Some(0),
             smallest_delay_ms: None,
             flaw: None,

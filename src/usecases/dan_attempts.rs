@@ -17,8 +17,11 @@ use tracing::info;
 /// only sends them once it knows that the bot spectates, which is a moment after the song starts.
 const LONGEST_GAP_MS: i32 = 5_000;
 
-/// The intro can only be skipped before the first note, which every course has within ten seconds.
-const LATEST_SKIP_MS: i32 = 15_000;
+/// The intro can only be skipped, and only up to the first note, which every course has within twenty seconds.
+const LONGEST_INTRO_MS: i32 = 20_000;
+
+/// Numbers further ahead than this are from counting anew, and not from bundles that got lost.
+const LONGEST_SEQUENCE_JUMP: u16 = 1_000;
 
 /// A late request catches up again and a pause doesn't, so only what is left at the end counts. The game waits a few
 /// seconds after the last note, some of them without frames.
@@ -140,6 +143,7 @@ impl DanAttempt {
         now_ms: i64,
         song_speed: f64,
     ) -> Option<FinishedDanAttempt> {
+        self.observe_sequence(bundle.sequence);
         for frame in &bundle.frames.0 {
             self.observe_song_time(frame.time);
             let delay_ms = delay_ms(now_ms, frame.time, song_speed);
@@ -147,6 +151,26 @@ impl DanAttempt {
             self.smallest_delay_ms = Some(smallest_ms.min(delay_ms));
         }
 
+        let finished = self.observe_action(bundle, now_ms, song_speed);
+        self.last_sequence = Some(bundle.sequence);
+        finished
+    }
+
+    fn observe_sequence(&mut self, sequence: u16) {
+        if let Some(last_sequence) = self.last_sequence {
+            let jump = sequence.wrapping_sub(last_sequence);
+            if (2..=LONGEST_SEQUENCE_JUMP).contains(&jump) {
+                self.add_flaw(DanAttemptFlaw::PartNotSeen);
+            }
+        }
+    }
+
+    fn observe_action(
+        &mut self,
+        bundle: &ReplayFrameBundle,
+        now_ms: i64,
+        song_speed: f64,
+    ) -> Option<FinishedDanAttempt> {
         match bundle.action {
             ReplayAction::NewSong | ReplayAction::Fail | ReplayAction::SongSelect => {
                 *self = Self::default();
@@ -159,7 +183,7 @@ impl DanAttempt {
             ReplayAction::Skip => {
                 if self
                     .seen_until_ms
-                    .is_some_and(|time| time <= LATEST_SKIP_MS)
+                    .is_some_and(|time| time <= LONGEST_INTRO_MS)
                 {
                     self.seen_until_ms = None;
                 }
@@ -183,6 +207,8 @@ impl DanAttempt {
             if moved_ms > LONGEST_GAP_MS {
                 self.add_flaw(DanAttemptFlaw::PartNotSeen);
             }
+        } else if song_time_ms > LONGEST_INTRO_MS {
+            self.add_flaw(DanAttemptFlaw::PartNotSeen);
         }
         self.seen_until_ms = Some(song_time_ms);
     }
@@ -225,6 +251,7 @@ mod tests {
     /// Sends what a game sends while the bot spectates it.
     struct SimulatedGame {
         attempt: DanAttempt,
+        sequence: u16,
         clock_ms: i64,
         song_time_ms: i32,
         song_speed: f64,
@@ -239,6 +266,7 @@ mod tests {
         fn start_at(song_time_ms: i32, song_speed: f64) -> Self {
             Self {
                 attempt: DanAttempt::default(),
+                sequence: u16::MAX - 100,
                 clock_ms: 1_800_000_000_000,
                 song_time_ms,
                 song_speed,
@@ -268,10 +296,16 @@ mod tests {
                     total_score: TOTAL_SCORE,
                     ..Default::default()
                 },
-                sequence: 0,
+                sequence: self.sequence,
             };
+            self.sequence = self.sequence.wrapping_add(1);
             self.attempt
                 .observe(&bundle, self.clock_ms, self.song_speed)
+        }
+
+        /// The game sent a bundle that never arrived.
+        fn lose_bundle(&mut self) {
+            self.sequence = self.sequence.wrapping_add(1);
         }
 
         fn announce(&mut self, action: ReplayAction) {
@@ -369,6 +403,16 @@ mod tests {
     }
 
     #[test]
+    fn a_pause_that_got_lost_is_not_clean() {
+        let mut game = SimulatedGame::start();
+        game.play_until(100_000);
+        game.lose_bundle();
+        game.wait(1_000);
+        game.lose_bundle();
+        assert_eq!(game.play_to_the_end(), Some(DanAttemptFlaw::PartNotSeen));
+    }
+
+    #[test]
     fn a_retry_starts_over() {
         for announcement in [
             Some(ReplayAction::NewSong),
@@ -391,10 +435,16 @@ mod tests {
     #[test]
     fn only_the_intro_can_be_skipped() {
         let mut intro = SimulatedGame::start();
-        intro.play_until(1_000);
+        intro.play_until(16_000);
         intro.announce(ReplayAction::Skip);
-        intro.song_time_ms = 9_000;
+        intro.song_time_ms = 19_000;
         assert_eq!(intro.play_to_the_end(), None);
+
+        let mut too_far = SimulatedGame::start();
+        too_far.play_until(1_000);
+        too_far.announce(ReplayAction::Skip);
+        too_far.song_time_ms = 200_000;
+        assert_eq!(too_far.play_to_the_end(), Some(DanAttemptFlaw::PartNotSeen));
 
         let mut middle = SimulatedGame::start();
         middle.play_until(100_000);
