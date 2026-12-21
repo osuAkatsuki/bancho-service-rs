@@ -186,9 +186,12 @@ pub async fn check_private_dms<C: Context>(
     }
 }
 
-/// Not empty, and at most 500 characters. Characters, not bytes, so that it's as long in every language.
+/// Longer than anybody writes by hand, and still fits the column (`messages.content` is `varchar(2048)`).
+const MAX_MESSAGE_CHARS: usize = 2000;
+
+/// Not empty, and not too long. Characters, not bytes, so that it's as long in every language.
 fn has_valid_length(message_content: &str) -> bool {
-    !message_content.is_empty() && message_content.chars().count() <= 500
+    !message_content.is_empty() && message_content.chars().count() <= MAX_MESSAGE_CHARS
 }
 
 #[cfg(test)]
@@ -199,8 +202,8 @@ mod tests {
     fn refuses_empty_and_too_long_messages() {
         assert!(!has_valid_length(""));
         assert!(has_valid_length("hi"));
-        assert!(has_valid_length(&"a".repeat(500)));
-        assert!(!has_valid_length(&"a".repeat(501)));
-        assert!(has_valid_length(&"あ".repeat(500)));
+        assert!(has_valid_length(&"a".repeat(2000)));
+        assert!(!has_valid_length(&"a".repeat(2001)));
+        assert!(has_valid_length(&"あ".repeat(2000)));
     }
 }
