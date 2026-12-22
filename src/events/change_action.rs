@@ -6,7 +6,7 @@ use crate::models::presences::{
 };
 use crate::models::sessions::Session;
 use crate::repositories::streams::StreamName;
-use crate::usecases::{location, presences, stats, streams};
+use crate::usecases::{dan_attempts, location, presences, stats, streams};
 use bancho_protocol::messages::client::ChangeAction;
 use bancho_protocol::structures::Country;
 
@@ -59,6 +59,9 @@ pub async fn handle(
         presence.action.action
     );
     let presence = presences::update(ctx, presence).await?;
+    // Without it, only a dan can't be earned. It logs its own errors.
+    let _ = dan_attempts::update_watch(ctx, session, &presence.action).await;
+
     let user_panel = presence.user_panel();
     if session.is_publicly_visible() {
         streams::broadcast_data(ctx, StreamName::Main, &user_panel, None, None).await?;

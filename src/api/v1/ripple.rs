@@ -3,14 +3,15 @@ use crate::common::error::{AppError, ServiceResponse};
 use crate::entities::bot;
 use crate::entities::channels::ChannelName;
 use crate::models::ripple::{
-    BaseSuccessData, FetchPlayerMatchDetailsArgs, IsOnlineArgs, IsOnlineResponse, IsVerifiedArgs,
+    BaseSuccessData, FetchFinishedDanAttemptArgs, FetchPlayerMatchDetailsArgs,
+    FinishedDanAttemptResponse, IsOnlineArgs, IsOnlineResponse, IsVerifiedArgs,
     OnlineUsersResponse, PlayerMatchDetailsResponse, SendChatbotDirectMessageArgs,
     SendChatbotDirectMessageResponse, SendChatbotDirectMessageResult, SendChatbotMessageArgs,
     VerifiedStatusResponse,
 };
 use crate::repositories::streams::StreamName;
 use crate::settings::AppSettings;
-use crate::usecases::{channels, ripple, sessions, streams, users};
+use crate::usecases::{channels, dan_attempts, ripple, sessions, streams, users};
 use axum::Json;
 use axum::extract::Query;
 use bancho_protocol::messages::server::ChatMessage;
@@ -72,6 +73,23 @@ pub async fn player_match_details(
         Err(e) => return Err(e),
     }
     Ok(Json(response))
+}
+
+/// The last time that the bot saw a player reach the end of a dan course, for a few minutes.
+pub async fn finished_dan_attempt(
+    ctx: RequestContext,
+    Query(args): Query<FetchFinishedDanAttemptArgs>,
+) -> ServiceResponse<FinishedDanAttemptResponse> {
+    let settings = AppSettings::get();
+    if args.key != settings.app_ci_key {
+        return Err(AppError::Unauthorized);
+    }
+
+    let finished = dan_attempts::fetch_finished(&ctx, args.user_id, &args.beatmap_md5).await?;
+    Ok(Json(FinishedDanAttemptResponse {
+        result: finished,
+        ..Default::default()
+    }))
 }
 
 pub async fn send_chatbot_message(
