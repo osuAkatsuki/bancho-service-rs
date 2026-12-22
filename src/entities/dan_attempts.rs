@@ -33,6 +33,9 @@ pub struct DanAttempt {
     pub allowed_pauses_ms: i64,
     /// The first thing that keeps the attempt from being a clean one.
     pub flaw: Option<DanAttemptFlaw>,
+    /// Whether the player knows about the flaw.
+    #[serde(default)]
+    pub told_player: bool,
 }
 
 impl Default for DanAttempt {
@@ -44,6 +47,7 @@ impl Default for DanAttempt {
             paused_at_ms: None,
             allowed_pauses_ms: 0,
             flaw: None,
+            told_player: false,
         }
     }
 }
@@ -53,7 +57,9 @@ impl Default for DanAttempt {
 pub enum DanAttemptFlaw {
     /// The game said that it was paused where the course doesn't allow it.
     Paused,
-    /// Frames of a part of the course are missing.
+    /// The first frames are from the middle of the course. Some can still come after a fail, when nothing is played.
+    StartNotSeen,
+    /// Frames of a later part of the course are missing.
     PartNotSeen,
     /// It took longer than the course does.
     TookTooLong,
@@ -65,4 +71,7 @@ pub struct FinishedDanAttempt {
     /// Tells which of a player's scores on the course this was.
     pub total_score: i32,
     pub flaw: Option<DanAttemptFlaw>,
+    /// Whether the player knows about the flaw.
+    #[serde(default)]
+    pub told_player: bool,
 }
