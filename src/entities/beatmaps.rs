@@ -18,8 +18,6 @@ pub struct Beatmap {
     pub ranked_status_freezed: bool,
     pub playcount: i32,
     pub passcount: i32,
-    #[sqlx(default)]
-    pub rankedby: Option<i32>,
     pub rating: f64,
     #[sqlx(default)]
     pub bancho_ranked_status: Option<i16>,

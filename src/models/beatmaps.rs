@@ -40,7 +40,6 @@ pub struct Beatmap {
     pub ranked_status_freezed: bool,
     pub playcount: i32,
     pub passcount: i32,
-    pub rankedby: Option<i32>,
     pub rating: f64,
     pub bancho_ranked_status: Option<i16>,
 }
@@ -64,7 +63,6 @@ impl From<BeatmapEntity> for Beatmap {
             ranked_status_freezed: entity.ranked_status_freezed,
             playcount: entity.playcount,
             passcount: entity.passcount,
-            rankedby: entity.rankedby,
             rating: entity.rating,
             bancho_ranked_status: entity.bancho_ranked_status,
         }
