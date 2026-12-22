@@ -207,18 +207,27 @@ pub async fn fetch_best_user_score_on_map<C: Context>(
         .await
 }
 
-pub async fn update_score_status<C: Context>(
+/// Makes a play the user's best on its beatmap in place of `previous_best_id`, and marks that they
+/// chose it, so that recalculations don't give the best back to an earlier play with more pp.
+pub async fn overwrite_best<C: Context>(
     ctx: &C,
     score_id: i64,
-    status: i8,
+    previous_best_id: i64,
     custom_gamemode: CustomGamemode,
 ) -> sqlx::Result<()> {
     let table_name = custom_gamemode.scores_table();
-    let query = format!("UPDATE {table_name} SET completed = ? WHERE id = ?");
-    sqlx::query(&query)
-        .bind(status)
-        .bind(score_id)
-        .execute(ctx.db())
-        .await?;
-    Ok(())
+    let mut transaction = ctx.db().begin().await?;
+    sqlx::query(&format!(
+        "UPDATE {table_name} SET completed = 2 WHERE id = ?"
+    ))
+    .bind(previous_best_id)
+    .execute(&mut *transaction)
+    .await?;
+    sqlx::query(&format!(
+        "UPDATE {table_name} SET completed = 3, is_overwrite = 1 WHERE id = ?"
+    ))
+    .bind(score_id)
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await
 }
