@@ -42,7 +42,7 @@ pub async fn update_map_ranked_status<C: Context>(
     let mut transaction = ctx.db().begin().await?;
     sqlx::query(
         "INSERT INTO beatmap_status_changes (beatmap_id, user_id, previous_status, status)
-        SELECT beatmap_id, ?, ranked, ? FROM beatmaps WHERE beatmap_id = ? AND ranked != ?",
+        SELECT beatmap_id, ?, ranked, ? FROM beatmaps WHERE beatmap_id = ? AND ranked != ? FOR UPDATE",
     )
     .bind(user_id)
     .bind(new_status)
@@ -68,7 +68,7 @@ pub async fn update_set_ranked_status<C: Context>(
     let mut transaction = ctx.db().begin().await?;
     sqlx::query(
         "INSERT INTO beatmap_status_changes (beatmap_id, user_id, previous_status, status)
-        SELECT beatmap_id, ?, ranked, ? FROM beatmaps WHERE beatmapset_id = ? AND ranked != ?",
+        SELECT beatmap_id, ?, ranked, ? FROM beatmaps WHERE beatmapset_id = ? AND ranked != ? FOR UPDATE",
     )
     .bind(user_id)
     .bind(new_status)
