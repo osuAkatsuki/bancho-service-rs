@@ -4,7 +4,7 @@ use crate::entities::beatmaps::Beatmap;
 const READ_FIELDS: &str = r#"beatmap_id, beatmapset_id, beatmap_md5,
 song_name, file_name, ar, od, mode, max_combo,
 hit_length, bpm, ranked, latest_update, ranked_status_freezed,
-playcount, passcount, rankedby, rating, bancho_ranked_status"#;
+playcount, passcount, rating, bancho_ranked_status"#;
 
 pub async fn fetch_by_id<C: Context>(ctx: &C, map_id: i32) -> sqlx::Result<Beatmap> {
     const QUERY: &str = const_str::concat!(

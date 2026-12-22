@@ -29,7 +29,6 @@ pub struct AkatsukiBeatmap {
     pub ranked_status_freezed: bool,
     pub playcount: i64,
     pub passcount: i64,
-    pub rankedby: Option<i64>,
     pub rating: f32,
     pub bancho_ranked_status: Option<i8>,
     pub count_circles: Option<i32>,
