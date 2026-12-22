@@ -1,7 +1,9 @@
 use crate::common::context::Context;
 use crate::common::error::{ServiceResult, unexpected};
 use crate::entities::bot;
-use crate::entities::dan_attempts::{DanAttempt, DanAttemptFlaw, DanWatch, FinishedDanAttempt};
+use crate::entities::dan_attempts::{
+    DanAttempt, DanAttemptFlaw, DanWatch, FinishedDanAttempt, PausableBreak,
+};
 use crate::entities::gamemodes::Gamemode;
 use crate::models::presences::PresenceAction;
 use crate::models::sessions::Session;
@@ -57,9 +59,14 @@ async fn start_watch<C: Context>(
     session: &Session,
     action: &PresenceAction,
 ) -> ServiceResult<()> {
+    let pausable_breaks = match dans::fetch_pausable_breaks(ctx, &action.beatmap_md5).await {
+        Ok(pausable_breaks) => pausable_breaks,
+        Err(e) => return unexpected(e),
+    };
     let watch = DanWatch {
         beatmap_md5: action.beatmap_md5.clone(),
         song_speed: song_speed(action.mods),
+        pausable_breaks,
         attempt: DanAttempt::default(),
     };
     dan_attempts::set_watch(ctx, session.session_id, &watch).await?;
@@ -98,7 +105,9 @@ pub async fn observe_frames<C: Context>(
     };
 
     let now_ms = Utc::now().timestamp_millis();
-    let finished = watch.attempt.observe(bundle, now_ms, watch.song_speed);
+    let finished = watch
+        .attempt
+        .observe(bundle, now_ms, watch.song_speed, &watch.pausable_breaks);
     dan_attempts::set_watch(ctx, session.session_id, &watch).await?;
 
     if let Some(finished) = finished {
@@ -142,16 +151,21 @@ impl DanAttempt {
         bundle: &ReplayFrameBundle,
         now_ms: i64,
         song_speed: f64,
+        pausable_breaks: &[PausableBreak],
     ) -> Option<FinishedDanAttempt> {
         self.observe_sequence(bundle.sequence);
+        // The game sends nothing while it is paused, so whatever comes next is the end of the pause.
+        if let Some(paused_at_ms) = self.paused_at_ms.take() {
+            self.allowed_pauses_ms += now_ms - paused_at_ms;
+        }
         for frame in &bundle.frames.0 {
             self.observe_song_time(frame.time);
-            let delay_ms = delay_ms(now_ms, frame.time, song_speed);
+            let delay_ms = self.delay_ms(now_ms, frame.time, song_speed);
             let smallest_ms = self.smallest_delay_ms.unwrap_or(delay_ms);
             self.smallest_delay_ms = Some(smallest_ms.min(delay_ms));
         }
 
-        let finished = self.observe_action(bundle, now_ms, song_speed);
+        let finished = self.observe_action(bundle, now_ms, song_speed, pausable_breaks);
         self.last_sequence = Some(bundle.sequence);
         finished
     }
@@ -170,14 +184,19 @@ impl DanAttempt {
         bundle: &ReplayFrameBundle,
         now_ms: i64,
         song_speed: f64,
+        pausable_breaks: &[PausableBreak],
     ) -> Option<FinishedDanAttempt> {
         match bundle.action {
             ReplayAction::NewSong | ReplayAction::Fail | ReplayAction::SongSelect => {
                 *self = Self::default();
                 None
             }
-            ReplayAction::Pause | ReplayAction::Unpause => {
+            ReplayAction::Pause | ReplayAction::Unpause if !self.is_in(pausable_breaks) => {
                 self.add_flaw(DanAttemptFlaw::Paused);
+                None
+            }
+            ReplayAction::Pause => {
+                self.paused_at_ms = Some(now_ms);
                 None
             }
             ReplayAction::Skip => {
@@ -192,7 +211,7 @@ impl DanAttempt {
             ReplayAction::Completion => {
                 std::mem::take(self).finish(bundle.score_frame.total_score, now_ms, song_speed)
             }
-            ReplayAction::Standard | ReplayAction::WatchingOther => None,
+            ReplayAction::Standard | ReplayAction::Unpause | ReplayAction::WatchingOther => None,
         }
     }
 
@@ -222,7 +241,8 @@ impl DanAttempt {
     ) -> Option<FinishedDanAttempt> {
         let seen_until_ms = self.seen_until_ms?;
         let smallest_delay_ms = self.smallest_delay_ms?;
-        if delay_ms(now_ms, seen_until_ms, song_speed) - smallest_delay_ms > LONGEST_DELAY_MS {
+        let delay_ms = self.delay_ms(now_ms, seen_until_ms, song_speed);
+        if delay_ms - smallest_delay_ms > LONGEST_DELAY_MS {
             self.add_flaw(DanAttemptFlaw::TookTooLong);
         }
         Some(FinishedDanAttempt {
@@ -231,13 +251,22 @@ impl DanAttempt {
         })
     }
 
+    fn is_in(&self, breaks: &[PausableBreak]) -> bool {
+        self.seen_until_ms.is_some_and(|song_time_ms| {
+            breaks
+                .iter()
+                .any(|b| (b.start_ms..=b.end_ms).contains(&song_time_ms))
+        })
+    }
+
+    fn delay_ms(&self, now_ms: i64, song_time_ms: i32, song_speed: f64) -> i64 {
+        let song_took_ms = (f64::from(song_time_ms) / song_speed) as i64;
+        now_ms - self.allowed_pauses_ms - song_took_ms
+    }
+
     fn add_flaw(&mut self, flaw: DanAttemptFlaw) {
         self.flaw.get_or_insert(flaw);
     }
-}
-
-fn delay_ms(now_ms: i64, song_time_ms: i32, song_speed: f64) -> i64 {
-    now_ms - (f64::from(song_time_ms) / song_speed) as i64
 }
 
 #[cfg(test)]
@@ -247,6 +276,16 @@ mod tests {
 
     const COURSE_MS: i32 = 480_000;
     const TOTAL_SCORE: i32 = 987_654;
+    const PAUSABLE_BREAKS: [PausableBreak; 2] = [
+        PausableBreak {
+            start_ms: 120_000,
+            end_ms: 130_000,
+        },
+        PausableBreak {
+            start_ms: 240_000,
+            end_ms: 250_000,
+        },
+    ];
 
     /// Sends what a game sends while the bot spectates it.
     struct SimulatedGame {
@@ -255,6 +294,7 @@ mod tests {
         clock_ms: i64,
         song_time_ms: i32,
         song_speed: f64,
+        pausable_breaks: &'static [PausableBreak],
     }
 
     impl SimulatedGame {
@@ -270,6 +310,14 @@ mod tests {
                 clock_ms: 1_800_000_000_000,
                 song_time_ms,
                 song_speed,
+                pausable_breaks: &[],
+            }
+        }
+
+        fn start_with_pausable_breaks() -> Self {
+            Self {
+                pausable_breaks: &PAUSABLE_BREAKS,
+                ..Self::start()
             }
         }
 
@@ -299,8 +347,12 @@ mod tests {
                 sequence: self.sequence,
             };
             self.sequence = self.sequence.wrapping_add(1);
-            self.attempt
-                .observe(&bundle, self.clock_ms, self.song_speed)
+            self.attempt.observe(
+                &bundle,
+                self.clock_ms,
+                self.song_speed,
+                self.pausable_breaks,
+            )
         }
 
         /// The game sent a bundle that never arrived.
@@ -333,6 +385,12 @@ mod tests {
             self.clock_ms += i64::from(real_ms);
         }
 
+        fn pause_for(&mut self, real_ms: i32) {
+            self.announce(ReplayAction::Pause);
+            self.wait(real_ms);
+            self.announce(ReplayAction::Unpause);
+        }
+
         fn complete(&mut self) -> Option<FinishedDanAttempt> {
             self.send(ReplayAction::Completion, vec![])
         }
@@ -357,11 +415,72 @@ mod tests {
     #[test]
     fn a_pause_counts_however_short_it_is() {
         let mut game = SimulatedGame::start();
-        game.play_until(100_000);
-        game.announce(ReplayAction::Pause);
-        game.wait(200);
-        game.announce(ReplayAction::Unpause);
+        game.play_until(125_000);
+        game.pause_for(200);
         assert_eq!(game.play_to_the_end(), Some(DanAttemptFlaw::Paused));
+    }
+
+    #[test]
+    fn pausing_in_pausable_breaks_is_clean_however_long_it_is() {
+        let mut game = SimulatedGame::start_with_pausable_breaks();
+        game.play_until(125_000);
+        game.pause_for(200);
+        game.pause_for(20 * 60_000);
+        game.play_until(245_000);
+        game.pause_for(60_000);
+        assert_eq!(game.play_to_the_end(), None);
+    }
+
+    #[test]
+    fn pausing_outside_of_the_pausable_breaks_counts() {
+        for song_time_ms in [100_000, 119_000, 131_000, 300_000] {
+            let mut game = SimulatedGame::start_with_pausable_breaks();
+            game.play_until(song_time_ms);
+            game.pause_for(200);
+            assert_eq!(
+                game.play_to_the_end(),
+                Some(DanAttemptFlaw::Paused),
+                "{song_time_ms}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_allowed_pause_doesnt_excuse_a_song_that_stood_still() {
+        for stood_still_at_ms in [100_000, 200_000] {
+            let mut game = SimulatedGame::start_with_pausable_breaks();
+            for song_time_ms in [100_000, 125_000, 200_000] {
+                game.play_until(song_time_ms);
+                if song_time_ms == 125_000 {
+                    game.pause_for(60_000);
+                }
+                if song_time_ms == stood_still_at_ms {
+                    game.wait(20_000);
+                }
+            }
+            assert_eq!(game.play_to_the_end(), Some(DanAttemptFlaw::TookTooLong));
+        }
+    }
+
+    #[test]
+    fn an_allowed_pause_is_over_when_the_song_goes_on() {
+        let mut game = SimulatedGame::start_with_pausable_breaks();
+        game.play_until(125_000);
+        game.announce(ReplayAction::Pause);
+        game.play_until(200_000);
+        game.wait(20_000);
+        game.play_until(245_000);
+        game.announce(ReplayAction::Unpause);
+        assert_eq!(game.play_to_the_end(), Some(DanAttemptFlaw::TookTooLong));
+    }
+
+    #[test]
+    fn a_retry_after_an_allowed_pause_is_clean() {
+        let mut game = SimulatedGame::start_with_pausable_breaks();
+        game.play_until(125_000);
+        game.pause_for(60_000);
+        game.song_time_ms = 0;
+        assert_eq!(game.play_to_the_end(), None);
     }
 
     #[test]

@@ -6,7 +6,15 @@ pub struct DanWatch {
     pub beatmap_md5: String,
     /// How much faster than normal the song plays, because of mods.
     pub song_speed: f64,
+    pub pausable_breaks: Vec<PausableBreak>,
     pub attempt: DanAttempt,
+}
+
+/// A part of a course in which it may be paused, in song time.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize, sqlx::FromRow)]
+pub struct PausableBreak {
+    pub start_ms: i32,
+    pub end_ms: i32,
 }
 
 /// What the bot has seen of one attempt. Retrying starts another one.
@@ -19,6 +27,10 @@ pub struct DanAttempt {
     /// How late the song was compared to the clock, when it was the least late. Only differences between delays of the
     /// same attempt mean something. None until there were frames.
     pub smallest_delay_ms: Option<i64>,
+    /// When the game was paused, while it is in a break that allows it.
+    pub paused_at_ms: Option<i64>,
+    /// How long all of those pauses took. They don't make the song late.
+    pub allowed_pauses_ms: i64,
     /// The first thing that keeps the attempt from being a clean one.
     pub flaw: Option<DanAttemptFlaw>,
 }
@@ -29,6 +41,8 @@ impl Default for DanAttempt {
             last_sequence: None,
             seen_until_ms: Some(0),
             smallest_delay_ms: None,
+            paused_at_ms: None,
+            allowed_pauses_ms: 0,
             flaw: None,
         }
     }
@@ -37,7 +51,7 @@ impl Default for DanAttempt {
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DanAttemptFlaw {
-    /// The game said that it was paused.
+    /// The game said that it was paused where the course doesn't allow it.
     Paused,
     /// Frames of a part of the course are missing.
     PartNotSeen,
