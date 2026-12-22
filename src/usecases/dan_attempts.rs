@@ -29,7 +29,13 @@ const LONGEST_SEQUENCE_JUMP: u16 = 1_000;
 /// seconds after the last note, some of them without frames.
 const LONGEST_DELAY_MS: i64 = 8_000;
 
-/// Lets the bot spectate a player while they play a dan course on their own.
+/// Score-service gives no dan for a score with one of them. If it allows one that isn't allowed here, it refuses good
+/// scores with it, because nobody watched them.
+const DISALLOWED_MODS: Mods = Mods::from_bits_retain(
+    Mods::NoFail.bits() | Mods::Easy.bits() | Mods::Halftime.bits() | Mods::Random.bits(),
+);
+
+/// Lets the bot spectate a player while they play a course on their own that can earn them a dan.
 ///
 /// Has to be called whenever the player's action changed.
 pub async fn update_watch<C: Context>(
@@ -37,19 +43,28 @@ pub async fn update_watch<C: Context>(
     session: &Session,
     action: &PresenceAction,
 ) -> ServiceResult<()> {
-    if is_playing_course(ctx, action).await? {
+    if can_earn_dan(ctx, session, action).await? {
         start_watch(ctx, session, action).await
     } else {
         stop_watch(ctx, session).await
     }
 }
 
-async fn is_playing_course<C: Context>(ctx: &C, action: &PresenceAction) -> ServiceResult<bool> {
-    if action.action != Action::Playing || action.mode != Gamemode::Mania {
+async fn can_earn_dan<C: Context>(
+    ctx: &C,
+    session: &Session,
+    action: &PresenceAction,
+) -> ServiceResult<bool> {
+    if action.action != Action::Playing
+        || action.mode != Gamemode::Mania
+        || action.mods.has_any(DISALLOWED_MODS)
+    {
         return Ok(false);
     }
-    match dans::is_earnable_course(ctx, &action.beatmap_md5).await {
-        Ok(is_earnable) => Ok(is_earnable),
+    let has_score_v2 = action.mods.contains(Mods::ScoreV2);
+    match dans::can_earn_with_course(ctx, session.user_id, &action.beatmap_md5, has_score_v2).await
+    {
+        Ok(can_earn) => Ok(can_earn),
         Err(e) => unexpected(e),
     }
 }
