@@ -33,6 +33,7 @@ pub async fn change_map_status<C: Context>(
     ctx: &C,
     map_id: i32,
     new_status: RankedStatus,
+    user_id: i64,
 ) -> ServiceResult<(Beatmap, RankedStatus)> {
     let mut map = beatmaps::fetch_by_id(ctx, map_id).await?;
     let previous_status = RankedStatus::from(map.ranked);
@@ -41,7 +42,7 @@ pub async fn change_map_status<C: Context>(
     }
 
     map.ranked = new_status as _;
-    beatmaps::update_map_ranked_status(ctx, map_id, new_status as _).await?;
+    beatmaps::update_map_ranked_status(ctx, map_id, new_status as _, user_id).await?;
     Ok((Beatmap::from(map), previous_status))
 }
 
@@ -49,9 +50,10 @@ pub async fn change_set_status<C: Context>(
     ctx: &C,
     set_id: i32,
     new_status: RankedStatus,
+    user_id: i64,
 ) -> ServiceResult<impl Iterator<Item = (Beatmap, RankedStatus)>> {
     let maps = beatmaps::fetch_by_set_id(ctx, set_id).await?;
-    beatmaps::update_set_ranked_status(ctx, set_id, new_status as _).await?;
+    beatmaps::update_set_ranked_status(ctx, set_id, new_status as _, user_id).await?;
 
     let maps = maps
         .into_iter()

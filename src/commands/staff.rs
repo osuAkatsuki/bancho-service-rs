@@ -65,7 +65,8 @@ pub async fn edit_map<C: Context>(ctx: &C, sender: &Session, args: EditMapArgs) 
     match args.scope.as_str() {
         "map" => {
             let (beatmap, previous_status) =
-                beatmaps::change_map_status(ctx, last_np.beatmap_id, new_status).await?;
+                beatmaps::change_map_status(ctx, last_np.beatmap_id, new_status, sender.user_id)
+                    .await?;
             let _ = discord::send_ranked_maps_embed(
                 &beatmap,
                 previous_status,
@@ -82,10 +83,14 @@ pub async fn edit_map<C: Context>(ctx: &C, sender: &Session, args: EditMapArgs) 
         }
         "set" => {
             // change_set_status returns only the difficulties whose status changed.
-            let changed_beatmaps: Vec<_> =
-                beatmaps::change_set_status(ctx, last_np.beatmap_set_id, new_status)
-                    .await?
-                    .collect();
+            let changed_beatmaps: Vec<_> = beatmaps::change_set_status(
+                ctx,
+                last_np.beatmap_set_id,
+                new_status,
+                sender.user_id,
+            )
+            .await?
+            .collect();
             for (beatmap, previous_status) in &changed_beatmaps {
                 let _ = discord::send_ranked_maps_embed(
                     beatmap,
