@@ -10,29 +10,16 @@ pub async fn fetch_last_user_score<C: Context>(
     ctx: &C,
     user_id: i64,
 ) -> ServiceResult<LastUserScore> {
-    let mut last_score =
-        scores::fetch_last_user_score(ctx, user_id, CustomGamemode::Vanilla).await?;
-    let last_score_rx = scores::fetch_last_user_score(ctx, user_id, CustomGamemode::Relax).await?;
-    if last_score
-        .as_ref()
-        .is_none_or(|score| last_score_rx.as_ref().is_none_or(|rx| rx.time > score.time))
-    {
-        last_score = last_score_rx;
+    let mut last_scores = Vec::new();
+    for custom_mode in CustomGamemode::all() {
+        last_scores.extend(scores::fetch_last_user_score(ctx, user_id, custom_mode).await?);
     }
 
-    let last_score_ap =
-        scores::fetch_last_user_score(ctx, user_id, CustomGamemode::Autopilot).await?;
-    if last_score
-        .as_ref()
-        .is_none_or(|score| last_score_ap.as_ref().is_none_or(|ap| ap.time > score.time))
-    {
-        last_score = last_score_ap;
-    }
-
-    match last_score {
-        Some(score) => Ok(LastUserScore::from(score)),
-        None => Err(AppError::ScoresNotFound),
-    }
+    last_scores
+        .into_iter()
+        .max_by_key(|score| score.time)
+        .map(LastUserScore::from)
+        .ok_or(AppError::ScoresNotFound)
 }
 
 pub async fn remove_first_places<C: Context>(
