@@ -266,3 +266,13 @@ pub async fn publish_unban_event<C: Context>(ctx: &C, user_id: i64) -> anyhow::R
     let _: () = redis.publish("peppy:unban", user_id.to_string()).await?;
     Ok(())
 }
+
+/// Asks performance-service to put right what is derived from the user's scores: their best scores,
+/// first places, stats and leaderboard places. It does so within seconds.
+pub async fn request_repair<C: Context>(ctx: &C, user_id: i64) -> anyhow::Result<()> {
+    let mut redis = ctx.redis().await?;
+    let _: () = redis
+        .sadd("performance-service:repairs:requested_players", user_id)
+        .await?;
+    Ok(())
+}

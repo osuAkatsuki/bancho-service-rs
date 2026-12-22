@@ -2,7 +2,7 @@ use crate::common::context::Context;
 use crate::common::error::{AppError, ServiceResult};
 use crate::entities::gamemodes::{CustomGamemode, Gamemode};
 use crate::models::scores::{LastUserScore, ScoreStatus};
-use crate::repositories::scores;
+use crate::repositories::{scores, users};
 use bancho_protocol::structures::Mode;
 use tracing::info;
 
@@ -119,6 +119,7 @@ pub async fn overwrite_best_score_with_last_score<C: Context>(
                 custom_gamemode,
             )
             .await?;
+            users::request_repair(ctx, user_id).await?;
         }
         _ => (),
     }
