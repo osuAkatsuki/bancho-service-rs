@@ -149,6 +149,10 @@ pub async fn add_bn<C: Context>(ctx: &C, sender: &Session, args: AddBNArgs) -> C
 
     // Set donor expiry to permanent (2147483647 = max i32)
     users::update_donor_expiry(ctx, target_user.user_id, 2147483647).await?;
+    // Staff can take it away, and becoming a BN doesn't undo that.
+    if !target_user.privileges.contains(Privileges::AkatsukiPlus) {
+        users::allow_custom_badge(ctx, target_user.user_id).await?;
+    }
 
     let sender_profile = website::get_profile_link(sender.user_id);
     let target_profile = website::get_profile_link(target_user.user_id);

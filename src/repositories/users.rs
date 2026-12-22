@@ -192,6 +192,12 @@ pub async fn update_donor_expiry<C: Context>(
     Ok(())
 }
 
+pub async fn allow_custom_badge<C: Context>(ctx: &C, user_id: i64) -> sqlx::Result<()> {
+    const QUERY: &str = "UPDATE users SET can_custom_badge = 1 WHERE id = ?";
+    sqlx::query(QUERY).bind(user_id).execute(ctx.db()).await?;
+    Ok(())
+}
+
 pub async fn change_username<C: Context>(
     ctx: &C,
     user_id: i64,

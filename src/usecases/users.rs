@@ -173,6 +173,13 @@ pub async fn update_donor_expiry<C: Context>(
     }
 }
 
+pub async fn allow_custom_badge<C: Context>(ctx: &C, user_id: i64) -> ServiceResult<()> {
+    match users::allow_custom_badge(ctx, user_id).await {
+        Ok(_) => Ok(()),
+        Err(e) => unexpected(e),
+    }
+}
+
 pub async fn fetch_previous_overwrite<C: Context>(
     ctx: &C,
     user_id: i64,
