@@ -120,10 +120,11 @@ pub async fn observe_frames<C: Context>(
     };
 
     let now_ms = Utc::now().timestamp_millis();
+    let last_sequence = watch.attempt.last_sequence;
     let finished = watch
         .attempt
         .observe(bundle, now_ms, watch.song_speed, &watch.pausable_breaks);
-    if let Some(message) = watch.attempt.message_to_player(bundle.action) {
+    if let Some(message) = watch.attempt.message_to_player(bundle, last_sequence) {
         tell_player(ctx, session, message).await?;
         watch.attempt.told_player = true;
         info!(
@@ -325,9 +326,20 @@ impl DanAttempt {
     /// Players hear of a flaw once they play on with it, so that they can retry. The game also says that it is paused
     /// when they fail, and whoever paused to retry doesn't need to know. Score-service tells them about the other
     /// flaws, if their score would have earned the dan.
-    fn message_to_player(&self, action: ReplayAction) -> Option<&'static str> {
-        let plays_on = matches!(action, ReplayAction::Standard | ReplayAction::Unpause);
-        if self.told_player || !plays_on {
+    fn message_to_player(
+        &self,
+        bundle: &ReplayFrameBundle,
+        last_sequence: Option<u16>,
+    ) -> Option<&'static str> {
+        let plays_on = matches!(
+            bundle.action,
+            ReplayAction::Standard | ReplayAction::Unpause
+        );
+        // A late bundle can be from before a fail or a retry.
+        let is_newest = last_sequence.is_none_or(|last_sequence| {
+            (1..=LONGEST_SEQUENCE_JUMP).contains(&bundle.sequence.wrapping_sub(last_sequence))
+        });
+        if self.told_player || !plays_on || !is_newest {
             return None;
         }
         match self.flaw? {
@@ -407,6 +419,17 @@ mod tests {
             action: ReplayAction,
             song_times_ms: Vec<i32>,
         ) -> Option<FinishedDanAttempt> {
+            let sequence = self.sequence;
+            self.sequence = self.sequence.wrapping_add(1);
+            self.arrive(sequence, action, song_times_ms)
+        }
+
+        fn arrive(
+            &mut self,
+            sequence: u16,
+            action: ReplayAction,
+            song_times_ms: Vec<i32>,
+        ) -> Option<FinishedDanAttempt> {
             let frames = song_times_ms
                 .into_iter()
                 .map(|time| ReplayFrame {
@@ -425,16 +448,16 @@ mod tests {
                     total_score: TOTAL_SCORE,
                     ..Default::default()
                 },
-                sequence: self.sequence,
+                sequence,
             };
-            self.sequence = self.sequence.wrapping_add(1);
+            let last_sequence = self.attempt.last_sequence;
             let finished = self.attempt.observe(
                 &bundle,
                 self.clock_ms,
                 self.song_speed,
                 self.pausable_breaks,
             );
-            if let Some(message) = self.attempt.message_to_player(action) {
+            if let Some(message) = self.attempt.message_to_player(&bundle, last_sequence) {
                 self.messages.push(message);
                 self.attempt.told_player = true;
             }
@@ -556,6 +579,34 @@ mod tests {
             game.song_time_ms = 0;
             assert_eq!(game.play_to_the_end(), None, "{announcements:?}");
             assert_eq!(game.messages, [""; 0], "{announcements:?}");
+        }
+    }
+
+    #[test]
+    fn late_frames_from_before_a_fail_or_a_retry_need_no_message() {
+        for overtaken_by in [
+            vec![ReplayAction::Pause],
+            vec![ReplayAction::Fail, ReplayAction::Pause],
+            vec![ReplayAction::NewSong],
+        ] {
+            let mut game = SimulatedGame::start();
+            game.play_until(100_000);
+            let late_sequence = game.sequence;
+            game.lose_bundle();
+            for action in &overtaken_by {
+                game.announce(*action);
+            }
+            game.song_time_ms = 0;
+            if overtaken_by == [ReplayAction::NewSong] {
+                game.play_until(500);
+            }
+            let late_frames = (100_000..100_500).step_by(17).collect();
+            game.arrive(late_sequence, ReplayAction::Standard, late_frames);
+            if overtaken_by != [ReplayAction::NewSong] {
+                game.announce(ReplayAction::NewSong);
+            }
+            assert_eq!(game.play_to_the_end(), None, "{overtaken_by:?}");
+            assert_eq!(game.messages, [""; 0], "{overtaken_by:?}");
         }
     }
 
