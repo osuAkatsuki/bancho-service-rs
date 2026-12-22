@@ -112,7 +112,7 @@ pub async fn overwrite_best_score_with_last_score<C: Context>(
             .await?;
     match best_score {
         Some(best_score) if best_score.score_id != last_score.score_id => {
-            scores::choose_best(
+            scores::overwrite_best(
                 ctx,
                 last_score.score_id,
                 best_score.score_id,
