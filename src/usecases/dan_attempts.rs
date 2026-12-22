@@ -10,8 +10,8 @@ use crate::models::sessions::Session;
 use crate::repositories::streams::StreamName;
 use crate::repositories::{dan_attempts, dans};
 use crate::usecases::streams;
-use bancho_protocol::messages::server::{SpectatorJoined, SpectatorLeft};
-use bancho_protocol::structures::{Action, Mods, ReplayAction, ReplayFrameBundle};
+use bancho_protocol::messages::server::{ChatMessage, SpectatorJoined, SpectatorLeft};
+use bancho_protocol::structures::{Action, IrcMessage, Mods, ReplayAction, ReplayFrameBundle};
 use chrono::Utc;
 use tracing::info;
 
@@ -123,6 +123,16 @@ pub async fn observe_frames<C: Context>(
     let finished = watch
         .attempt
         .observe(bundle, now_ms, watch.song_speed, &watch.pausable_breaks);
+    if let Some(message) = watch.attempt.message_to_player(bundle.action) {
+        tell_player(ctx, session, message).await?;
+        watch.attempt.told_player = true;
+        info!(
+            user_id = session.user_id,
+            beatmap_md5 = watch.beatmap_md5,
+            flaw = ?watch.attempt.flaw,
+            "Told a player that their dan attempt can't count anymore"
+        );
+    }
     dan_attempts::set_watch(ctx, session.session_id, &watch).await?;
 
     if let Some(finished) = finished {
@@ -136,6 +146,17 @@ pub async fn observe_frames<C: Context>(
         dan_attempts::set_finished(ctx, session.user_id, &watch.beatmap_md5, &finished).await?;
     }
     Ok(())
+}
+
+async fn tell_player<C: Context>(ctx: &C, session: &Session, message: &str) -> ServiceResult<()> {
+    let message = IrcMessage {
+        sender: bot::BOT_NAME,
+        sender_id: bot::BOT_ID as _,
+        text: message,
+        recipient: &session.username,
+    };
+    let player = StreamName::User(session.session_id);
+    streams::broadcast_message(ctx, player, ChatMessage(&message), None, None).await
 }
 
 pub async fn fetch_finished<C: Context>(
@@ -189,7 +210,7 @@ impl DanAttempt {
         if let Some(last_sequence) = self.last_sequence {
             let jump = sequence.wrapping_sub(last_sequence);
             if (2..=LONGEST_SEQUENCE_JUMP).contains(&jump) {
-                self.add_flaw(DanAttemptFlaw::PartNotSeen);
+                self.miss_part();
             }
         }
     }
@@ -239,10 +260,10 @@ impl DanAttempt {
                 return self.observe_song_time(song_time_ms);
             }
             if moved_ms > LONGEST_GAP_MS {
-                self.add_flaw(DanAttemptFlaw::PartNotSeen);
+                self.miss_part();
             }
         } else if song_time_ms > LONGEST_INTRO_MS {
-            self.add_flaw(DanAttemptFlaw::PartNotSeen);
+            self.miss_part();
         }
         self.seen_until_ms = Some(song_time_ms);
     }
@@ -263,6 +284,7 @@ impl DanAttempt {
         Some(FinishedDanAttempt {
             total_score,
             flaw: self.flaw,
+            told_player: self.told_player,
         })
     }
 
@@ -291,6 +313,36 @@ impl DanAttempt {
         now_ms - self.allowed_pauses_ms - song_took_ms
     }
 
+    fn miss_part(&mut self) {
+        let saw_frames = self.smallest_delay_ms.is_some();
+        self.add_flaw(if saw_frames {
+            DanAttemptFlaw::PartNotSeen
+        } else {
+            DanAttemptFlaw::StartNotSeen
+        });
+    }
+
+    /// Players hear of a flaw once they play on with it, so that they can retry. The game also says that it is paused
+    /// when they fail, and whoever paused to retry doesn't need to know. Score-service tells them about the other
+    /// flaws, if their score would have earned the dan.
+    fn message_to_player(&self, action: ReplayAction) -> Option<&'static str> {
+        let plays_on = matches!(action, ReplayAction::Standard | ReplayAction::Unpause);
+        if self.told_player || !plays_on {
+            return None;
+        }
+        match self.flaw? {
+            DanAttemptFlaw::Paused => Some(
+                "This run can't earn the dan anymore, because the game was paused where the course doesn't allow it. \
+                Switching to another window pauses the game too. If you retry, the new run can count.",
+            ),
+            DanAttemptFlaw::PartNotSeen => Some(
+                "This run can't earn the dan anymore, because I lost sight of it for a moment and couldn't check for \
+                pauses. That can happen with an unstable connection. If you retry, the new run can count.",
+            ),
+            DanAttemptFlaw::StartNotSeen | DanAttemptFlaw::TookTooLong => None,
+        }
+    }
+
     fn add_flaw(&mut self, flaw: DanAttemptFlaw) {
         self.flaw.get_or_insert(flaw);
     }
@@ -317,6 +369,7 @@ mod tests {
     /// Sends what a game sends while the bot spectates it.
     struct SimulatedGame {
         attempt: DanAttempt,
+        messages: Vec<&'static str>,
         sequence: u16,
         clock_ms: i64,
         song_time_ms: i32,
@@ -333,6 +386,7 @@ mod tests {
         fn start_at(song_time_ms: i32, song_speed: f64) -> Self {
             Self {
                 attempt: DanAttempt::default(),
+                messages: vec![],
                 sequence: u16::MAX - 100,
                 clock_ms: 1_800_000_000_000,
                 song_time_ms,
@@ -374,12 +428,17 @@ mod tests {
                 sequence: self.sequence,
             };
             self.sequence = self.sequence.wrapping_add(1);
-            self.attempt.observe(
+            let finished = self.attempt.observe(
                 &bundle,
                 self.clock_ms,
                 self.song_speed,
                 self.pausable_breaks,
-            )
+            );
+            if let Some(message) = self.attempt.message_to_player(action) {
+                self.messages.push(message);
+                self.attempt.told_player = true;
+            }
+            finished
         }
 
         /// The game sent a bundle that never arrived.
@@ -445,6 +504,80 @@ mod tests {
         game.play_until(125_000);
         game.pause_for(200);
         assert_eq!(game.play_to_the_end(), Some(DanAttemptFlaw::Paused));
+    }
+
+    #[test]
+    fn whoever_plays_on_after_a_pause_is_told_once() {
+        let mut game = SimulatedGame::start();
+        game.play_until(100_000);
+        game.announce(ReplayAction::Pause);
+        assert_eq!(game.messages.len(), 0);
+        game.announce(ReplayAction::Unpause);
+        assert_eq!(game.messages.len(), 1);
+        assert!(game.messages[0].contains("was paused"));
+
+        game.play_until(200_000);
+        game.pause_for(200);
+        game.play_until(COURSE_MS);
+        let finished = game.complete().expect("the course was finished");
+        assert!(finished.told_player);
+        assert_eq!(game.messages.len(), 1);
+    }
+
+    #[test]
+    fn whoever_retries_after_a_message_is_told_again_only_if_they_pause_again() {
+        let mut game = SimulatedGame::start();
+        for expected_messages in [1, 2] {
+            game.play_until(100_000);
+            game.pause_for(200);
+            assert_eq!(game.messages.len(), expected_messages);
+            game.announce(ReplayAction::NewSong);
+            game.song_time_ms = 0;
+        }
+        game.play_until(COURSE_MS);
+        let finished = game.complete().expect("the course was finished");
+        assert_eq!((finished.flaw, finished.told_player), (None, false));
+        assert_eq!(game.messages.len(), 2);
+    }
+
+    #[test]
+    fn failing_and_pausing_to_retry_need_no_message() {
+        for announcements in [
+            [ReplayAction::Pause, ReplayAction::Fail],
+            [ReplayAction::Fail, ReplayAction::Pause],
+            [ReplayAction::Pause, ReplayAction::SongSelect],
+        ] {
+            let mut game = SimulatedGame::start();
+            game.play_until(100_000);
+            for announcement in announcements {
+                game.announce(announcement);
+            }
+            game.announce(ReplayAction::NewSong);
+            game.song_time_ms = 0;
+            assert_eq!(game.play_to_the_end(), None, "{announcements:?}");
+            assert_eq!(game.messages, [""; 0], "{announcements:?}");
+        }
+    }
+
+    #[test]
+    fn frames_that_come_after_the_end_need_no_message() {
+        for end in [ReplayAction::Completion, ReplayAction::Fail] {
+            let mut game = SimulatedGame::start();
+            game.play_until(100_000);
+            game.send(end, vec![]);
+            game.play_until(103_000);
+            assert_eq!(game.messages, [""; 0], "{end:?}");
+        }
+    }
+
+    #[test]
+    fn whoever_the_bot_lost_sight_of_is_told() {
+        let mut game = SimulatedGame::start();
+        game.play_until(100_000);
+        game.lose_bundle();
+        game.play_until(101_000);
+        assert_eq!(game.messages.len(), 1);
+        assert!(game.messages[0].contains("lost sight"));
     }
 
     #[test]
@@ -542,7 +675,7 @@ mod tests {
     #[test]
     fn missing_frames_are_noticed() {
         let mut late = SimulatedGame::start_at(30_000, 1.0);
-        assert_eq!(late.play_to_the_end(), Some(DanAttemptFlaw::PartNotSeen));
+        assert_eq!(late.play_to_the_end(), Some(DanAttemptFlaw::StartNotSeen));
 
         let mut interrupted = SimulatedGame::start();
         interrupted.play_until(100_000);
