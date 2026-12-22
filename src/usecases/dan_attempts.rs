@@ -196,7 +196,7 @@ impl DanAttempt {
                 None
             }
             ReplayAction::Pause => {
-                self.paused_at_ms = Some(now_ms);
+                self.paused_at_ms = Some(now_ms - self.lateness_ms(now_ms, song_speed));
                 None
             }
             ReplayAction::Skip => {
@@ -257,6 +257,18 @@ impl DanAttempt {
                 .iter()
                 .any(|b| (b.start_ms..=b.end_ms).contains(&song_time_ms))
         })
+    }
+
+    /// How long ago the last frame was played, going by the frames that arrived the fastest. Longer than a slow
+    /// connection explains, the song stood still, and that part isn't lateness.
+    fn lateness_ms(&self, now_ms: i64, song_speed: f64) -> i64 {
+        let (Some(seen_until_ms), Some(smallest_delay_ms)) =
+            (self.seen_until_ms, self.smallest_delay_ms)
+        else {
+            return 0;
+        };
+        let delay_ms = self.delay_ms(now_ms, seen_until_ms, song_speed);
+        (delay_ms - smallest_delay_ms).min(LONGEST_DELAY_MS)
     }
 
     fn delay_ms(&self, now_ms: i64, song_time_ms: i32, song_speed: f64) -> i64 {
@@ -428,6 +440,17 @@ mod tests {
         game.pause_for(20 * 60_000);
         game.play_until(245_000);
         game.pause_for(60_000);
+        assert_eq!(game.play_to_the_end(), None);
+    }
+
+    #[test]
+    fn allowed_pauses_that_are_reported_late_are_clean() {
+        let mut game = SimulatedGame::start_with_pausable_breaks();
+        for song_time_ms in [125_000, 245_000] {
+            game.play_until(song_time_ms);
+            game.wait(6_000);
+            game.pause_for(1_000);
+        }
         assert_eq!(game.play_to_the_end(), None);
     }
 

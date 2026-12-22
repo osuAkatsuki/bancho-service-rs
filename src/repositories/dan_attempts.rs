@@ -4,8 +4,8 @@ use crate::entities::dan_attempts::{DanWatch, FinishedDanAttempt};
 use redis::AsyncCommands;
 use uuid::Uuid;
 
-/// Every bundle of frames renews it, so it only has to outlast loading the course and pausing.
-const WATCH_TTL_SECS: u64 = 60 * 60;
+/// Every bundle of frames renews it, so it only has to outlast loading the course and pausing between its songs.
+const WATCH_TTL_SECS: u64 = 6 * 60 * 60;
 
 /// Score-service asks within seconds of the submission.
 const FINISHED_TTL_SECS: u64 = 10 * 60;
