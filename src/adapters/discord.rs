@@ -175,8 +175,8 @@ pub async fn send_ranked_maps_embed(
     let webhook_url = settings.discord_ranked_maps_webhook_url.as_ref().unwrap();
     let webhook = DiscordWebhook::new(webhook_url)?;
 
-    let beatmap_mins = beatmap.hit_length / 60;
-    let beatmap_secs = beatmap.hit_length % 60;
+    let beatmap_mins = beatmap.total_length / 60;
+    let beatmap_secs = beatmap.total_length % 60;
 
     let title = format!("{mode_emoji} {}", beatmap.song_name);
     let thumbnail = get_emoji_link(status_emoji);

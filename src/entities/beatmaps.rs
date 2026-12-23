@@ -11,7 +11,7 @@ pub struct Beatmap {
     pub od: f32,
     pub mode: i32,
     pub max_combo: i32,
-    pub hit_length: i32,
+    pub total_length: i32,
     pub bpm: i32,
     pub ranked: i8,
     pub latest_update: i32,
