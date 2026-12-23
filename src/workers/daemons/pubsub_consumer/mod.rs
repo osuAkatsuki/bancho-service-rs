@@ -3,11 +3,11 @@ pub mod handlers;
 use crate::lifecycle;
 use crate::settings::AppSettings;
 use crate::workers::daemons::pubsub_consumer::handlers::{
-    ban, change_username, disconnect, notification, silence, unban, update_cached_stats, wipe,
+    ban, change_username, disconnect, notification, silence, unban, update_cached_stats,
 };
 use tracing::{error, info, warn};
 
-pub const PUBSUB_CHANNELS: [&str; 8] = [
+pub const PUBSUB_CHANNELS: [&str; 7] = [
     "peppy:ban",
     "peppy:unban",
     "peppy:silence",
@@ -15,7 +15,6 @@ pub const PUBSUB_CHANNELS: [&str; 8] = [
     "peppy:notification",
     "peppy:change_username",
     "peppy:update_cached_stats",
-    "peppy:wipe",
 ];
 
 // TODO: change return type to anyhow::Result<!> when its stabilized
@@ -44,7 +43,6 @@ pub async fn serve(settings: &AppSettings) -> anyhow::Result<()> {
                 "peppy:notification" => notification::handle(ctx, msg).await,
                 "peppy:change_username" => change_username::handle(ctx, msg).await,
                 "peppy:update_cached_stats" => update_cached_stats::handle(ctx, msg).await,
-                "peppy:wipe" => wipe::handle(ctx, msg).await,
                 _ => {
                     warn!("Unknown pubsub channel message: {}", channel_name);
                     Ok(())

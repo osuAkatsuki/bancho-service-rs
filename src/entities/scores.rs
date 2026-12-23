@@ -39,20 +39,3 @@ pub struct LastUserScore {
     pub song_name: String,
     pub beatmap_max_combo: i32,
 }
-
-#[derive(sqlx::FromRow)]
-pub struct FirstPlaceScore {
-    #[sqlx(rename = "scoreid")]
-    pub score_id: i64,
-    pub beatmap_md5: String,
-    pub mode: i8,
-    pub rx: i8,
-}
-
-#[derive(sqlx::FromRow)]
-pub struct NewFirstPlace {
-    #[sqlx(rename = "id")]
-    pub score_id: i64,
-    #[sqlx(rename = "userid")]
-    pub user_id: i64,
-}

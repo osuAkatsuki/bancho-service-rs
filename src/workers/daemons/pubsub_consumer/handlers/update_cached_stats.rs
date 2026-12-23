@@ -1,4 +1,4 @@
-use crate::common::error::ServiceResult;
+use crate::common::error::{AppError, ServiceResult};
 use crate::common::state::AppState;
 use crate::models::presences::PresenceStats;
 use crate::repositories::streams::StreamName;
@@ -12,7 +12,12 @@ pub async fn handle(ctx: AppState, msg: Msg) -> ServiceResult<()> {
     info!(user_id, "Handling update stats event for user");
 
     let user = users::fetch_one(&ctx, user_id).await?;
-    let mut presence = presences::fetch_one(&ctx, user.user_id).await?;
+    let mut presence = match presences::fetch_one(&ctx, user.user_id).await {
+        Ok(presence) => presence,
+        // Nobody is shown the stats of an offline player
+        Err(AppError::PresencesNotFound) => return Ok(()),
+        Err(e) => return Err(e),
+    };
 
     let stats = stats::fetch_one(&ctx, user.user_id, presence.action.mode).await?;
     let global_rank = stats::fetch_global_rank(&ctx, user.user_id, presence.action.mode).await?;
