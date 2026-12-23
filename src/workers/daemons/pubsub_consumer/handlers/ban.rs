@@ -2,7 +2,7 @@ use crate::common::error::ServiceResult;
 use crate::common::state::AppState;
 use crate::entities::bot;
 use crate::repositories::streams::StreamName;
-use crate::usecases::{scores, sessions, stats, streams, users};
+use crate::usecases::{sessions, streams, users};
 use bancho_protocol::messages::server::ChatMessage;
 use bancho_protocol::structures::IrcMessage;
 use redis::Msg;
@@ -13,8 +13,6 @@ pub async fn handle(ctx: AppState, msg: Msg) -> ServiceResult<()> {
     info!(user_id, "Handling ban event for user");
 
     let user = users::fetch_one(&ctx, user_id).await?;
-    stats::remove_from_all_leaderboards(&ctx, user.user_id, user.country).await?;
-    scores::remove_first_places(&ctx, user.user_id, None, None).await?;
 
     let sessions = sessions::fetch_by_user_id(&ctx, user_id).await?;
     let restriction_notification = restriction_message(&user.username);

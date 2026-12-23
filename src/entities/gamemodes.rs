@@ -1,4 +1,3 @@
-use crate::entities::scores::MinimalScore;
 use bancho_protocol::structures::{Mode, Mods};
 
 #[repr(u8)]
@@ -24,33 +23,6 @@ pub enum CustomGamemode {
     Autopilot = 2,
 }
 
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub enum Scoring {
-    Score,
-    Performance,
-}
-
-impl Scoring {
-    pub fn is_ranked_higher_than(&self, score: &MinimalScore, other: &MinimalScore) -> bool {
-        match self {
-            Scoring::Score => {
-                score.score > other.score || (score.score == other.score && score.time < other.time)
-            }
-            Scoring::Performance => {
-                score.performance > other.performance
-                    || (score.performance == other.performance && score.time < other.time)
-            }
-        }
-    }
-
-    pub const fn sort_column(&self) -> &'static str {
-        match self {
-            Scoring::Score => "score",
-            Scoring::Performance => "pp",
-        }
-    }
-}
-
 impl From<u8> for CustomGamemode {
     fn from(value: u8) -> Self {
         match value {
@@ -69,14 +41,6 @@ impl CustomGamemode {
             Self::Autopilot
         } else {
             Self::Vanilla
-        }
-    }
-
-    pub const fn scoring(&self) -> Scoring {
-        match self {
-            CustomGamemode::Vanilla => Scoring::Score,
-            CustomGamemode::Relax => Scoring::Performance,
-            CustomGamemode::Autopilot => Scoring::Performance,
         }
     }
 
@@ -176,19 +140,6 @@ impl Gamemode {
             Gamemode::CatchRelax => Mode::Catch,
             Gamemode::StandardAutopilot => Mode::Standard,
         }
-    }
-
-    pub const fn all() -> [Self; 8] {
-        [
-            Gamemode::Standard,
-            Gamemode::Taiko,
-            Gamemode::Catch,
-            Gamemode::Mania,
-            Gamemode::StandardRelax,
-            Gamemode::TaikoRelax,
-            Gamemode::CatchRelax,
-            Gamemode::StandardAutopilot,
-        ]
     }
 }
 
