@@ -1,13 +1,24 @@
 use axum::extract::Request;
+use axum::http::StatusCode;
 use axum::middleware::Next;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use std::panic::resume_unwind;
+use std::time::Duration;
+use tokio::time::timeout;
+use tracing::error;
+
+/// Longer than Cloudflare waits for an answer (100 seconds). It only stops requests that are stuck.
+const TIME_LIMIT: Duration = Duration::from_secs(120);
 
 /// Handles a request to the end, even if the client hangs up. Without it, axum drops the handler at the `.await`
 /// it has reached: a player who quits could lose their session but stay in the list of online players.
 pub async fn finish_requests(request: Request, next: Next) -> Response {
-    match tokio::spawn(next.run(request)).await {
-        Ok(response) => response,
+    match tokio::spawn(timeout(TIME_LIMIT, next.run(request))).await {
+        Ok(Ok(response)) => response,
+        Ok(Err(_)) => {
+            error!("Stopped a request that took longer than {TIME_LIMIT:?}");
+            StatusCode::GATEWAY_TIMEOUT.into_response()
+        }
         // Nothing aborts the task, so it can only have panicked.
         Err(e) => resume_unwind(e.into_panic()),
     }
@@ -20,11 +31,9 @@ mod tests {
     use axum::middleware::from_fn;
     use axum::routing::post;
     use std::sync::Arc;
-    use std::time::Duration;
     use tokio::io::AsyncWriteExt;
     use tokio::net::{TcpListener, TcpStream};
     use tokio::sync::Notify;
-    use tokio::time::timeout;
 
     #[tokio::test]
     async fn a_request_is_finished_after_the_client_hangs_up() {
