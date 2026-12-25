@@ -3,7 +3,7 @@ use crate::commands::{COMMAND_PREFIX, COMMAND_ROUTER, CommandResult};
 use crate::common::context::Context;
 use crate::common::website;
 use crate::entities::bot;
-use crate::models::performance::PerformanceRequestArgs;
+use crate::models::performance::{NotUnderstood, PerformanceRequestArgs, PlayChanges};
 use crate::models::privileges::Privileges;
 use crate::models::scores::LastUserScore;
 use crate::models::sessions::Session;
@@ -137,11 +137,19 @@ pub async fn map_mirror<C: Context>(ctx: &C, sender: &Session) -> CommandResult 
 }
 
 #[command("with")]
-pub async fn pp_with<C: Context>(ctx: &C, sender: &Session, args: String) -> CommandResult {
+pub async fn pp_with<C: Context>(ctx: &C, sender: &Session, args: Option<String>) -> CommandResult {
+    let changes = match args.unwrap_or_default().parse::<PlayChanges>() {
+        Ok(changes) => changes,
+        Err(NotUnderstood(word)) => {
+            return Ok(Some(format!(
+                "I don't understand \"{word}\". Example: !with HDDT 97% 500x 2m"
+            )));
+        }
+    };
     let last_np = tillerino::fetch_last_np(ctx, sender.session_id).await?;
     match last_np {
         Some(last_np) => {
-            let request = PerformanceRequestArgs::from_extra(last_np, &args)?;
+            let request = PerformanceRequestArgs::from(last_np).with(changes);
             Ok(Some(performance::fetch_pp_message(request).await?))
         }
         None => Ok(Some(
