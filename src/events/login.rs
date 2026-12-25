@@ -139,8 +139,13 @@ pub async fn handle(ctx: &RequestContext, args: LoginArgs) -> BanchoResponse {
         Err(e) => error!("Failed to fetch channels during login: {e:?}"),
     }
 
-    match presences::fetch_user_ids(ctx).await {
-        Ok(user_ids) => {
+    match presences::fetch_all(ctx).await {
+        Ok(presences) => {
+            let user_ids: Vec<i32> = presences
+                .iter()
+                .filter(|presence| presence.is_publicly_visible())
+                .map(|presence| presence.user_id as _)
+                .collect();
             let presence_bundle = UserPresenceBundle {
                 user_ids: PrefixedVec::from(user_ids),
             };
