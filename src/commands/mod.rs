@@ -24,6 +24,8 @@ use crate::usecases::{performance, tillerino};
 
 pub const COMMAND_PREFIX: &str = "!";
 
+const WITH_HINT: &str = "\nFor other mods or accuracies, use !with. Example: !with HDDT 97%";
+
 static COMMAND_ROUTER: CommandRouterInstance = commands![
     include = [
         "mp" => mp::COMMANDS,
@@ -99,11 +101,17 @@ pub async fn try_handle_command<C: Context>(
         handle_command(ctx, session, message_content).await
     } else if let Some(np_message) = NowPlayingMessage::parse(message_content) {
         tracing::info!("/np message received: {np_message:?}");
+        let is_first_np = tillerino::fetch_last_np(ctx, session.session_id)
+            .await?
+            .is_none();
         let np = tillerino::save_np(ctx, session.session_id, np_message).await?;
         match recipient.is_bot() {
             true => {
-                let response =
+                let mut response =
                     performance::fetch_pp_message(PerformanceRequestArgs::from(np)).await?;
+                if is_first_np {
+                    response.push_str(WITH_HINT);
+                }
                 Ok(Some(CommandResponse {
                     answer: Some(response),
                     ..Default::default()
