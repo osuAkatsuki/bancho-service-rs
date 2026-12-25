@@ -1,12 +1,13 @@
 use crate::adapters::beatmaps_service;
 use crate::commands::{COMMAND_PREFIX, COMMAND_ROUTER, CommandResult};
 use crate::common::context::Context;
+use crate::common::website;
 use crate::entities::bot;
 use crate::models::performance::PerformanceRequestArgs;
 use crate::models::privileges::Privileges;
+use crate::models::scores::LastUserScore;
 use crate::models::sessions::Session;
 use crate::repositories::streams::StreamName;
-use crate::settings::AppSettings;
 use crate::usecases::{
     beatmaps, multiplayer, performance, presences, scores, sessions, spectators, streams,
     tillerino, user_reports, users,
@@ -16,6 +17,7 @@ use bancho_protocol::structures::IrcMessage;
 use bancho_service_macros::{FromCommandArgs, command};
 use chrono::Utc;
 use dedent::dedent;
+use tracing::error;
 
 #[command("help", forward_message = false)]
 pub async fn help<C: Context>(_ctx: &C, sender: &Session) -> CommandResult {
@@ -151,20 +153,45 @@ pub async fn pp_with<C: Context>(ctx: &C, sender: &Session, args: String) -> Com
 #[command("last")]
 pub async fn last_user_score<C: Context>(ctx: &C, sender: &Session) -> CommandResult {
     let last_score = scores::fetch_last_user_score(ctx, sender.user_id).await?;
-    let settings = AppSettings::get();
-    let response = format!(
-        "{} | [{}/b/{} {}] {} | {}/{} {:.2}% {:.2}pp",
-        sender.username,
-        settings.frontend_base_url,
-        last_score.beatmap_id,
-        last_score.song_name,
-        last_score.mods,
-        last_score.max_combo,
-        last_score.beatmap_max_combo,
-        last_score.accuracy,
-        last_score.performance,
-    );
+    let full_combo_pp = scores::fetch_full_combo_pp(&last_score)
+        .await
+        .unwrap_or_else(|e| {
+            error!("Failed to calculate the pp of a full combo: {e:?}");
+            None
+        });
+    let beatmap_link = website::get_beatmap_link(last_score.beatmap_id);
+    let response = last_score_message(&sender.username, &last_score, &beatmap_link, full_combo_pp);
+    // So that !with is about this play
+    tillerino::save_play(ctx, sender.session_id, last_score).await?;
     Ok(Some(response))
+}
+
+fn last_score_message(
+    username: &str,
+    score: &LastUserScore,
+    beatmap_link: &str,
+    full_combo_pp: Option<f32>,
+) -> String {
+    let misses = match score.miss_count {
+        1 => "1 miss".to_owned(),
+        count => format!("{count} misses"),
+    };
+    let mut message = format!(
+        "{username} | [{beatmap_link} {}] {} | {} | {}/{}x | {misses} | {:.2}%",
+        score.song_name,
+        score.mods,
+        score.outcome(),
+        score.max_combo,
+        score.beatmap_max_combo,
+        score.accuracy,
+    );
+    if score.is_pass() {
+        message.push_str(&format!(" | {:.2}pp", score.performance));
+    }
+    if let Some(pp) = full_combo_pp {
+        message.push_str(&format!(" | Full combo: {pp:.2}pp"));
+    }
+    message
 }
 
 #[derive(Debug, FromCommandArgs)]
@@ -214,4 +241,74 @@ pub async fn overwrite_best_score_with_last<C: Context>(
 
     scores::overwrite_best_score_with_last_score(ctx, sender.user_id).await?;
     Ok(Some("Best score overwritten successfully!".to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::scores::ScoreStatus;
+    use bancho_protocol::structures::{Mode, Mods};
+
+    fn score(mode: Mode, status: ScoreStatus, hits: [i16; 4], accuracy: f32) -> LastUserScore {
+        let [count_300, count_100, count_50, miss_count] = hits;
+        LastUserScore {
+            score_id: 1,
+            user_id: 1,
+            mode,
+            mods: Mods::Hidden,
+            score: 0,
+            performance: 120.5,
+            max_combo: 300,
+            accuracy,
+            time: 0,
+            status,
+            count_300,
+            count_100,
+            count_50,
+            miss_count,
+            beatmap_id: 75,
+            beatmap_set_id: 1,
+            beatmap_md5: String::new(),
+            song_name: "Artist - Song [Normal]".to_owned(),
+            beatmap_max_combo: 314,
+        }
+    }
+
+    #[test]
+    fn grades_passes_like_score_service() {
+        for (mode, hits, accuracy, grade) in [
+            (Mode::Standard, [100, 0, 0, 0], 100.0, "SS"),
+            (Mode::Standard, [95, 5, 0, 0], 96.67, "S"),
+            (Mode::Standard, [95, 3, 2, 0], 96.33, "A"),
+            (Mode::Standard, [95, 4, 0, 1], 96.33, "A"),
+            (Mode::Taiko, [75, 25, 0, 0], 87.5, "B"),
+            (Mode::Standard, [70, 20, 0, 10], 76.67, "C"),
+            (Mode::Standard, [50, 50, 0, 0], 66.67, "D"),
+            (Mode::Catch, [99, 0, 0, 1], 99.0, "S"),
+            (Mode::Catch, [95, 0, 0, 5], 95.0, "A"),
+            (Mode::Mania, [100, 0, 0, 0], 100.0, "SS"),
+            (Mode::Mania, [90, 5, 0, 5], 85.0, "B"),
+        ] {
+            let outcome = score(mode, ScoreStatus::Passed, hits, accuracy).outcome();
+            assert_eq!(outcome, grade, "{mode:?} {hits:?}");
+        }
+    }
+
+    #[test]
+    fn shows_how_the_last_play_went() {
+        let message = |status, full_combo_pp| {
+            let score = score(Mode::Standard, status, [95, 4, 0, 1], 96.33);
+            last_score_message("p", &score, "https://x/b/75", full_combo_pp)
+        };
+        assert_eq!(
+            message(ScoreStatus::RankedScore, Some(150.0)),
+            "p | [https://x/b/75 Artist - Song [Normal]] +HD | A | 300/314x | 1 miss | 96.33% | 120.50pp | Full combo: 150.00pp",
+        );
+        assert_eq!(
+            message(ScoreStatus::Quit, None),
+            "p | [https://x/b/75 Artist - Song [Normal]] +HD | Quit | 300/314x | 1 miss | 96.33%",
+        );
+        assert!(message(ScoreStatus::Failed, None).contains(" | Failed | "));
+        assert!(message(ScoreStatus::Unranked, None).contains(" | A | "));
+    }
 }

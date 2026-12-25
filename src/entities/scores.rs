@@ -31,6 +31,14 @@ pub struct LastUserScore {
     pub time: i32,
     #[sqlx(rename = "completed")]
     pub status: i8,
+    #[sqlx(rename = "300_count")]
+    pub count_300: i16,
+    #[sqlx(rename = "100_count")]
+    pub count_100: i16,
+    #[sqlx(rename = "50_count")]
+    pub count_50: i16,
+    #[sqlx(rename = "misses_count")]
+    pub miss_count: i16,
 
     pub beatmap_id: i32,
     #[sqlx(rename = "beatmapset_id")]
