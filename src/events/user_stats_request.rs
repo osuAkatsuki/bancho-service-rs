@@ -8,13 +8,15 @@ use bancho_protocol::messages::server::UserLogout;
 
 pub async fn handle(
     ctx: &RequestContext,
-    _session: &Session,
+    session: &Session,
     args: UserStatsRequest,
 ) -> EventResult {
     let presences = presences::fetch_multiple(ctx, &args.user_ids.0).await?;
     let response = presences
         .into_iter()
         .flat_map(|(user_id, p)| match p {
+            // The game asks for the player's own stats too, but getting them resets its filter by mode.
+            _ if i64::from(user_id) == session.user_id => vec![],
             None => Message::serialize(UserLogout::new(user_id)),
             Some(presence) if !presence.is_publicly_visible() => {
                 Message::serialize(UserLogout::new(user_id))
