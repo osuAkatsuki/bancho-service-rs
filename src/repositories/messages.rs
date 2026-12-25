@@ -108,7 +108,7 @@ pub async fn message_count<C: Context>(
 ) -> sqlx::Result<i64> {
     const QUERY: &str = const_str::concat!(
         "SELECT COUNT(*) FROM messages ",
-        "WHERE sender_id = ? AND created_at > (CURRENT_TIMESTAMP - ?)"
+        "WHERE sender_id = ? AND created_at > CURRENT_TIMESTAMP - INTERVAL ? SECOND"
     );
     let msg_count = sqlx::query_scalar(QUERY)
         .bind(sender_id)
@@ -125,7 +125,7 @@ pub async fn delete_recent<C: Context>(
 ) -> sqlx::Result<()> {
     const QUERY: &str = const_str::concat!(
         "UPDATE messages SET deleted_at = CURRENT_TIMESTAMP ",
-        "WHERE sender_id = ? AND created_at > (CURRENT_TIMESTAMP - ?)"
+        "WHERE sender_id = ? AND created_at > CURRENT_TIMESTAMP - INTERVAL ? SECOND"
     );
     sqlx::query(QUERY)
         .bind(sender_id)
