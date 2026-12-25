@@ -32,6 +32,7 @@ static COMMAND_ROUTER: CommandRouterInstance = commands![
     misc::alert_all,
     misc::alert_user,
     misc::announce,
+    misc::explain_np,
     misc::help,
     misc::last_user_score,
     misc::map_mirror,

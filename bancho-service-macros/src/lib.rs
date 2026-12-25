@@ -44,12 +44,15 @@ pub fn command(attr: TokenStream, input: TokenStream) -> TokenStream {
     let args_type = &args_arg.ty;
     let cmd_name = &attr.name;
 
+    let mut aliases = quote! {&[]};
     let mut forward_message = quote! {true};
     let mut required_privileges = quote! {None};
     let mut read_privileges = None;
     for prop in attr.adt_props {
         let value = prop.value.to_token_stream();
-        if prop.path.is_ident("forward_message") {
+        if prop.path.is_ident("aliases") {
+            aliases = quote! {&#value};
+        } else if prop.path.is_ident("forward_message") {
             forward_message = quote! {#value};
         } else if prop.path.is_ident("required_privileges") {
             required_privileges = quote! {Some(#value)};
@@ -61,6 +64,7 @@ pub fn command(attr: TokenStream, input: TokenStream) -> TokenStream {
     let properties = quote! {
         crate::commands::CommandProperties {
             name: #cmd_name,
+            aliases: #aliases,
             forward_message: #forward_message,
             required_privileges: #required_privileges,
             read_privileges: #read_privileges,

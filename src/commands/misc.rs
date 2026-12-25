@@ -101,7 +101,7 @@ pub async fn roll<C: Context>(_ctx: &C, sender: &Session, max_roll: Option<i32>)
     Ok(Some(response))
 }
 
-#[command("mirror")]
+#[command("mirror", aliases = ["m"])]
 pub async fn map_mirror<C: Context>(ctx: &C, sender: &Session) -> CommandResult {
     let mut beatmap_id = None;
     if let Some(match_id) = multiplayer::fetch_session_match_id(ctx, sender.session_id).await? {
@@ -134,7 +134,7 @@ pub async fn map_mirror<C: Context>(ctx: &C, sender: &Session) -> CommandResult 
     Ok(Some(mirrors.join("\n")))
 }
 
-#[command("with")]
+#[command("with", aliases = ["w"])]
 pub async fn pp_with<C: Context>(ctx: &C, sender: &Session, args: String) -> CommandResult {
     let last_np = tillerino::fetch_last_np(ctx, sender.session_id).await?;
     match last_np {
@@ -148,7 +148,13 @@ pub async fn pp_with<C: Context>(ctx: &C, sender: &Session, args: String) -> Com
     }
 }
 
-#[command("last")]
+#[command("np", forward_message = false)]
+pub async fn explain_np<C: Context>(_ctx: &C, _sender: &Session) -> CommandResult {
+    let explanation = "Type /np instead, with a slash: it tells me your map. In a private message to me, I'll answer with its pp.";
+    Ok(Some(explanation.to_owned()))
+}
+
+#[command("last", aliases = ["r", "rs", "recent"])]
 pub async fn last_user_score<C: Context>(ctx: &C, sender: &Session) -> CommandResult {
     let last_score = scores::fetch_last_user_score(ctx, sender.user_id).await?;
     let settings = AppSettings::get();
