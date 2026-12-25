@@ -40,9 +40,12 @@ pub async fn create(ctx: &RequestContext, args: LoginArgs) -> ServiceResult<(Ses
         wrong_passwords::begin_attempt(ctx, ip_address, user_id, &username_safe, &args.secret)
             .await?;
 
-    let user = user
-        .filter(|user| bcrypt::verify(&args.secret, &user.password_md5).unwrap_or(false))
-        .ok_or(AppError::SessionsInvalidCredentials)?;
+    let Some(user) =
+        user.filter(|user| bcrypt::verify(&args.secret, &user.password_md5).unwrap_or(false))
+    else {
+        attempt.log_failure();
+        return Err(AppError::SessionsInvalidCredentials);
+    };
     attempt.undo(ctx).await?;
 
     let mut user = User::try_from(user)?;
