@@ -1,7 +1,9 @@
+mod finish_requests;
 mod health;
 pub mod osu;
 pub mod v1;
 
+use crate::api::finish_requests::finish_requests;
 use crate::common::axum_ip::IpAddrInfo;
 use crate::common::context::Context;
 use crate::common::redis_pool::RedisPool;
@@ -12,6 +14,7 @@ use crate::settings::AppSettings;
 use axum::Router;
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
+use axum::middleware::from_fn;
 use axum::routing::{get, post};
 use sqlx::{MySql, Pool};
 use std::net::SocketAddr;
@@ -26,6 +29,7 @@ pub async fn serve(settings: &AppSettings) -> anyhow::Result<()> {
     let app = Router::new()
         .merge(router())
         .route("/_health", get(health::health_check))
+        .layer(from_fn(finish_requests))
         .with_state(state);
     axum::serve(
         listener,
