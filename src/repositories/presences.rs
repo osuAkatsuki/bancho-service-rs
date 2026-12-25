@@ -2,7 +2,8 @@ use crate::common::context::{Context, PoolContext};
 use crate::common::redis_json::Json;
 use crate::entities::bot;
 use crate::entities::presences::Presence;
-use redis::AsyncCommands;
+use crate::repositories::sessions;
+use redis::{AsyncCommands, Script};
 use std::ops::DerefMut;
 use tracing::warn;
 
@@ -119,4 +120,22 @@ pub async fn delete<C: Context>(ctx: &C, user_id: i64) -> anyhow::Result<()> {
 
     let mut redis = ctx.redis().await?;
     Ok(redis.hdel(KEY, user_id).await?)
+}
+
+/// Deletes the presence unless the player has a session. Returns whether it did.
+///
+/// Redis does both at once: a player who logs in meanwhile keeps theirs, as they get their session first.
+pub async fn delete_if_offline<C: Context>(ctx: &C, user_id: i64) -> anyhow::Result<bool> {
+    const SCRIPT: &str = r#"
+        if redis.call("EXISTS", KEYS[1]) == 1 then return 0 end
+        return redis.call("HDEL", KEYS[2], ARGV[1])
+    "#;
+
+    let mut redis = ctx.redis().await?;
+    Ok(Script::new(SCRIPT)
+        .key(sessions::make_id_key(user_id))
+        .key(KEY)
+        .arg(user_id)
+        .invoke_async(redis.deref_mut())
+        .await?)
 }

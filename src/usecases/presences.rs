@@ -4,6 +4,9 @@ use crate::entities::gamemodes::Gamemode;
 use crate::models::presences::Presence;
 use crate::models::privileges::Privileges;
 use crate::repositories::presences;
+use crate::repositories::streams::StreamName;
+use crate::usecases::streams;
+use bancho_protocol::messages::server::UserLogout;
 use bancho_protocol::structures::{Action, Country, Mods};
 
 pub async fn create_default<C: Context>(
@@ -164,6 +167,16 @@ pub async fn delete<C: Context>(ctx: &C, user_id: i64) -> ServiceResult<()> {
         Ok(_) => Ok(()),
         Err(e) => unexpected(e),
     }
+}
+
+/// Takes the player off the list of online players unless they have a session. Returns whether it did.
+pub async fn delete_if_offline<C: Context>(ctx: &C, user_id: i64) -> ServiceResult<bool> {
+    let deleted = presences::delete_if_offline(ctx, user_id).await?;
+    if deleted {
+        let logout_notification = UserLogout::new(user_id as _);
+        streams::broadcast_message(ctx, StreamName::Main, logout_notification, None, None).await?;
+    }
+    Ok(deleted)
 }
 
 #[cfg(test)]
