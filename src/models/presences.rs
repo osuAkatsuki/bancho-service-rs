@@ -106,6 +106,8 @@ impl Presence {
         }
     }
 
+    /// For games that don't know the player yet. The first message always has rank 0, so a game that does shows the
+    /// rank as changed: send it only the stats.
     pub fn user_panel(&self) -> Vec<u8> {
         concat_messages! {
             UserPresence::new(

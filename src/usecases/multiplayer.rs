@@ -20,7 +20,7 @@ use bancho_protocol::messages::MessageArgs;
 use bancho_protocol::messages::server::{
     Alert, ChatMessage, MatchAborted, MatchAllPlayersLoaded, MatchComplete, MatchCreated,
     MatchDisposed, MatchJoinFailed, MatchPlayerFailed, MatchPlayerSkipped, MatchSkip, MatchStart,
-    MatchUpdate,
+    MatchUpdate, UserStatsRef,
 };
 use bancho_protocol::serde::BinarySerialize;
 use bancho_protocol::structures::{IrcMessage, Match, MatchTeam, Mods, SlotStatus};
@@ -1469,8 +1469,8 @@ async fn update_match_members_presences<C: Context>(
         let global_rank = stats::fetch_global_rank(ctx, user_id, new_mode).await?;
         presence.stats = PresenceStats::from(stats, global_rank);
         let presence = presences::update(ctx, presence).await?;
-        let user_panel = presence.user_panel();
-        streams::broadcast_data(ctx, StreamName::Main, &user_panel, None, None).await?;
+        let stats = presence.to_bancho_stats();
+        streams::broadcast_message(ctx, StreamName::Main, UserStatsRef(&stats), None, None).await?;
     }
     Ok(())
 }

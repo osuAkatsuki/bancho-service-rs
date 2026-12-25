@@ -5,6 +5,7 @@ use crate::models::presences::PresenceStats;
 use crate::models::sessions::Session;
 use crate::repositories::streams::StreamName;
 use crate::usecases::{presences, stats, streams};
+use bancho_protocol::messages::Message;
 
 pub async fn handle(ctx: &RequestContext, session: &Session, _args: ()) -> EventResult {
     let mut presence = match presences::fetch_one(ctx, session.user_id).await {
@@ -23,11 +24,11 @@ pub async fn handle(ctx: &RequestContext, session: &Session, _args: ()) -> Event
     presence.stats = new_stats;
     let presence = presences::update(ctx, presence).await?;
 
-    let user_panel = presence.user_panel();
+    let stats = Message::serialize(presence.to_bancho_stats());
     if presence.is_publicly_visible() {
-        streams::broadcast_data(ctx, StreamName::Main, &user_panel, None, None).await?;
+        streams::broadcast_data(ctx, StreamName::Main, &stats, None, None).await?;
         Ok(None)
     } else {
-        Ok(Some(user_panel))
+        Ok(Some(stats))
     }
 }
