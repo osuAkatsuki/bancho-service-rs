@@ -8,7 +8,8 @@ use uuid::Uuid;
 
 const SESSIONS_KEY: &str = "akatsuki:bancho:sessions";
 
-fn make_id_key(user_id: i64) -> String {
+/// Exists as long as the player has a session
+pub(super) fn make_id_key(user_id: i64) -> String {
     format!("akatsuki:bancho:sessions:user_ids:{user_id}")
 }
 fn make_username_key(username: &str) -> String {
