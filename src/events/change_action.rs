@@ -7,6 +7,7 @@ use crate::models::presences::{
 use crate::models::sessions::Session;
 use crate::repositories::streams::StreamName;
 use crate::usecases::{dan_attempts, location, presences, stats, streams};
+use bancho_protocol::messages::Message;
 use bancho_protocol::messages::client::ChangeAction;
 use bancho_protocol::structures::Country;
 
@@ -15,13 +16,13 @@ pub async fn handle(
     session: &Session,
     args: ChangeAction<'_>,
 ) -> EventResult {
-    let mut presence = match presences::fetch_one(ctx, session.user_id).await {
-        Ok(presence) => presence,
+    let (mut presence, already_listed) = match presences::fetch_one(ctx, session.user_id).await {
+        Ok(presence) => (presence, true),
         Err(AppError::PresencesNotFound) => {
             let location =
                 location::get_location(session.create_ip_address, Country::Unknown, false).await;
 
-            Presence {
+            let presence = Presence {
                 user_id: session.user_id,
                 username: session.username.clone(),
                 privileges: session.privileges.to_bancho(),
@@ -33,7 +34,8 @@ pub async fn handle(
                     latitude: location.latitude,
                     utc_offset: 0,
                 },
-            }
+            };
+            (presence, false)
         }
         Err(e) => return Err(e),
     };
@@ -62,11 +64,14 @@ pub async fn handle(
     // Without it, only a dan can't be earned. It logs its own errors.
     let _ = dan_attempts::update_watch(ctx, session, &presence.action).await;
 
-    let user_panel = presence.user_panel();
+    let update = match already_listed {
+        true => Message::serialize(presence.to_bancho_stats()),
+        false => presence.user_panel(),
+    };
     if session.is_publicly_visible() {
-        streams::broadcast_data(ctx, StreamName::Main, &user_panel, None, None).await?;
+        streams::broadcast_data(ctx, StreamName::Main, &update, None, None).await?;
         Ok(None)
     } else {
-        Ok(Some(user_panel))
+        Ok(Some(update))
     }
 }
