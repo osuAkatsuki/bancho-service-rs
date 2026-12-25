@@ -106,11 +106,6 @@ pub async fn is_online<C: Context>(ctx: &C, user_id: i64) -> anyhow::Result<bool
     Ok(redis.exists(user_id_key).await?)
 }
 
-pub async fn fetch_count<C: Context>(ctx: &C) -> anyhow::Result<u64> {
-    let mut redis = ctx.redis().await?;
-    Ok(redis.hlen(SESSIONS_KEY).await?)
-}
-
 pub async fn update<C: Context>(ctx: &C, mut session: Session) -> anyhow::Result<Option<Session>> {
     // A refresh can race with logout or a moderation event. Only create() may add a token.
     const UPDATE_EXISTING: &str = r#"

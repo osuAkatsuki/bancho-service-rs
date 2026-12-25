@@ -1,5 +1,6 @@
 use crate::common::context::Context;
 use crate::common::error::{AppError, ServiceResult, unexpected};
+use crate::entities::bot;
 use crate::entities::gamemodes::Gamemode;
 use crate::models::presences::Presence;
 use crate::models::privileges::Privileges;
@@ -153,6 +154,14 @@ pub async fn fetch_all<C: Context>(ctx: &C) -> ServiceResult<Vec<Presence>> {
         Ok(presences) => presences.map(Presence::try_from).collect(),
         Err(e) => unexpected(e),
     }
+}
+
+/// The players whom others see online. The bot isn't a player.
+pub async fn fetch_visible_player_count<C: Context>(ctx: &C) -> ServiceResult<u64> {
+    let presences = fetch_all(ctx).await?;
+    let is_visible_player =
+        |presence: &&Presence| presence.is_publicly_visible() && presence.user_id != bot::BOT_ID;
+    Ok(presences.iter().filter(is_visible_player).count() as _)
 }
 
 pub async fn update<C: Context>(ctx: &C, presence: Presence) -> ServiceResult<Presence> {

@@ -187,11 +187,6 @@ pub async fn is_online<C: Context>(ctx: &C, user_id: i64) -> ServiceResult<bool>
     Ok(is_online)
 }
 
-pub async fn fetch_count<C: Context>(ctx: &C) -> ServiceResult<u64> {
-    let online_count = sessions::fetch_count(ctx).await?;
-    Ok(online_count)
-}
-
 pub async fn extend<C: Context>(ctx: &C, session_id: Uuid) -> ServiceResult<Session> {
     update(ctx, fetch_one(ctx, session_id).await?).await
 }
