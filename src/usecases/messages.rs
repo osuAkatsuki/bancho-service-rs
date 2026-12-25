@@ -137,7 +137,7 @@ async fn get_recipient_info<'a, C: Context>(
             if !receiver_session.is_publicly_visible()
                 && !sender.has_all_privileges(Privileges::AdminCaker)
             {
-                return Err(AppError::InteractionBlocked);
+                return Err(AppError::UsersNotFound);
             }
             match check_private_dms(ctx, sender, receiver_session).await {
                 Err(AppError::InteractionBlocked) => return Err(AppError::InteractionBlocked),
@@ -154,7 +154,7 @@ async fn get_recipient_info<'a, C: Context>(
             if !user.privileges.is_publicly_visible()
                 && !sender.has_all_privileges(Privileges::AdminCaker)
             {
-                return Err(AppError::InteractionBlocked);
+                return Err(AppError::UsersNotFound);
             }
 
             Ok(RecipientInfo {

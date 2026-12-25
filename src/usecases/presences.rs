@@ -162,13 +162,6 @@ pub async fn update<C: Context>(ctx: &C, presence: Presence) -> ServiceResult<Pr
     }
 }
 
-pub async fn delete<C: Context>(ctx: &C, user_id: i64) -> ServiceResult<()> {
-    match presences::delete(ctx, user_id).await {
-        Ok(_) => Ok(()),
-        Err(e) => unexpected(e),
-    }
-}
-
 /// Takes the player off the list of online players unless they have a session. Returns whether it did.
 pub async fn delete_if_offline<C: Context>(ctx: &C, user_id: i64) -> ServiceResult<bool> {
     let deleted = presences::delete_if_offline(ctx, user_id).await?;
