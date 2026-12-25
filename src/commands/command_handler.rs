@@ -145,6 +145,16 @@ impl CommandRouter {
         self.commands.get(cmd_name)
     }
 
+    /// The command that the player most likely meant, out of those that they may use.
+    fn closest_name(&self, session: &Session, typed: &str) -> Option<&'static str> {
+        let usable = self
+            .commands
+            .iter()
+            .filter(|(_, command)| command.is_allowed_for(session))
+            .map(|(name, _)| *name);
+        closest(typed, usable)
+    }
+
     pub fn register<C: 'static + Command>(&mut self, cmd: C) {
         self.commands
             .insert(C::PROPERTIES.name, RegisteredCommand::new(cmd));
@@ -168,21 +178,30 @@ impl CommandHandlerProxy for &CommandRouter {
             Some(args) => {
                 let mut parts = args.splitn(2, ' ');
                 let cmd_name = match parts.next() {
-                    Some(cmd_name) => cmd_name,
+                    Some(cmd_name) => cmd_name.to_lowercase(),
                     // No command, ignore
                     None => return Ok(None),
                 };
                 let args = parts.next();
-                match self.get(cmd_name) {
+                match self.get(&cmd_name) {
                     Some(command) => {
-                        if let Some(required_privileges) = command.properties.required_privileges
-                            && !session.has_all_privileges(required_privileges)
-                        {
+                        if !command.is_allowed_for(session) {
                             return Err(AppError::CommandsUnauthorized);
                         }
                         command.handler.handle(ctx, &session, args).await
                     }
-                    None => Err(AppError::CommandsUnknownCommand),
+                    None => match self.closest_name(session, &cmd_name) {
+                        Some(name) => Ok(Some(CommandResponse {
+                            answer: Some(format!(
+                                "I don't know \"{cmd_name}\". Did you mean \"{name}\"?"
+                            )),
+                            properties: CommandProperties {
+                                forward_message: false,
+                                ..Default::default()
+                            },
+                        })),
+                        None => Err(AppError::CommandsUnknownCommand),
+                    },
                 }
             }
             None => Ok(None),
@@ -190,7 +209,40 @@ impl CommandHandlerProxy for &CommandRouter {
     }
 }
 
+/// The name that takes the fewest typos to become `typed`, if that's at most one for every three letters.
+fn closest(typed: &str, names: impl Iterator<Item = &'static str>) -> Option<&'static str> {
+    names
+        .map(|name| (typos(typed, name), name))
+        .filter(|(typos, name)| *typos <= name.len() / 3)
+        .min()
+        .map(|(_, name)| name)
+}
+
+/// How many letters have to be added, removed or replaced to turn one word into the other.
+fn typos(from: &str, to: &str) -> usize {
+    let to: Vec<char> = to.chars().collect();
+    let mut previous: Vec<usize> = (0..=to.len()).collect();
+    // Longer words are too far from every name
+    for (i, letter) in from.chars().take(MAX_TYPED_LETTERS).enumerate() {
+        let mut current = vec![i + 1];
+        for (j, other) in to.iter().enumerate() {
+            let replaced = previous[j] + usize::from(letter != *other);
+            current.push(replaced.min(previous[j + 1] + 1).min(current[j] + 1));
+        }
+        previous = current;
+    }
+    previous[to.len()]
+}
+
+const MAX_TYPED_LETTERS: usize = 32;
+
 impl RegisteredCommand {
+    fn is_allowed_for(&self, session: &Session) -> bool {
+        self.properties
+            .required_privileges
+            .is_none_or(|required| session.has_all_privileges(required))
+    }
+
     pub fn new<C: 'static + Command>(cmd: C) -> Self {
         Self {
             properties: C::PROPERTIES,
@@ -208,5 +260,35 @@ impl RegisteredCommand {
             },
             handler: Box::new(cmd),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::COMMAND_ROUTER;
+
+    #[test]
+    fn suggests_a_command_for_typos_only() {
+        let suggestion = |typed| closest(typed, COMMAND_ROUTER.commands.keys().copied());
+        for typed in ["mirro", "miror", "mirorr", "mirrir", "mmirror"] {
+            assert_eq!(suggestion(typed), Some("mirror"), "{typed}");
+        }
+        assert_eq!(suggestion("lastr"), Some("last"));
+        assert_eq!(suggestion("wiht"), None);
+        for typed in [
+            "",
+            "r",
+            "rs",
+            "recent",
+            "!!",
+            "?!?!?!?!",
+            "faq",
+            "cuddles",
+            "ьшккщк",
+        ] {
+            assert_eq!(suggestion(typed), None, "{typed}");
+        }
+        assert_eq!(suggestion(&"a".repeat(2000)), None);
     }
 }

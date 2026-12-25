@@ -158,6 +158,12 @@ pub async fn pp_with<C: Context>(ctx: &C, sender: &Session, args: Option<String>
     }
 }
 
+#[command("np", forward_message = false)]
+pub async fn explain_np<C: Context>(_ctx: &C, _sender: &Session) -> CommandResult {
+    let explanation = "Type /np instead, with a slash: it tells me your map. In a private message to me, I'll answer with its pp.";
+    Ok(Some(explanation.to_owned()))
+}
+
 #[command("last")]
 pub async fn last_user_score<C: Context>(ctx: &C, sender: &Session) -> CommandResult {
     let last_score = scores::fetch_last_user_score(ctx, sender.user_id).await?;
