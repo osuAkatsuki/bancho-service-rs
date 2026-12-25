@@ -112,16 +112,6 @@ pub async fn update<C: Context>(ctx: &C, presence: Presence) -> anyhow::Result<P
     Ok(presence)
 }
 
-pub async fn delete<C: Context>(ctx: &C, user_id: i64) -> anyhow::Result<()> {
-    if user_id == bot::BOT_ID {
-        warn!("Tried to delete bot presence, ignoring.");
-        return Ok(());
-    }
-
-    let mut redis = ctx.redis().await?;
-    Ok(redis.hdel(KEY, user_id).await?)
-}
-
 /// Deletes the presence unless the player has a session. Returns whether it did.
 ///
 /// Redis does both at once: a player who logs in meanwhile keeps theirs, as they get their session first.
@@ -130,6 +120,10 @@ pub async fn delete_if_offline<C: Context>(ctx: &C, user_id: i64) -> anyhow::Res
         if redis.call("EXISTS", KEYS[1]) == 1 then return 0 end
         return redis.call("HDEL", KEYS[2], ARGV[1])
     "#;
+    if user_id == bot::BOT_ID {
+        warn!("Tried to delete bot presence, ignoring.");
+        return Ok(false);
+    }
 
     let mut redis = ctx.redis().await?;
     Ok(Script::new(SCRIPT)

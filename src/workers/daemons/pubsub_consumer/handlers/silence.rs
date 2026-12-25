@@ -31,7 +31,7 @@ pub async fn handle(ctx: AppState, msg: Msg) -> ServiceResult<()> {
         .await?;
     }
 
-    if silence_seconds_remaining != 0 {
+    if silence_seconds_remaining != 0 && user.privileges.is_publicly_visible() {
         streams::broadcast_message(
             &ctx,
             StreamName::Main,

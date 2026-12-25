@@ -1,8 +1,9 @@
-use crate::common::error::ServiceResult;
+use crate::common::error::{AppError, ServiceResult};
 use crate::common::state::AppState;
 use crate::entities::bot;
+use crate::models::users::User;
 use crate::repositories::streams::StreamName;
-use crate::usecases::{sessions, streams, users};
+use crate::usecases::{presences, sessions, streams, users};
 use bancho_protocol::messages::server::ChatMessage;
 use bancho_protocol::structures::IrcMessage;
 use redis::Msg;
@@ -29,10 +30,22 @@ pub async fn handle(ctx: AppState, msg: Msg) -> ServiceResult<()> {
             )
             .await?;
         }
+        show_to_everyone(&ctx, &user).await?;
     }
 
     info!(user_id, "Successfully handled unban event for user");
     Ok(())
+}
+
+async fn show_to_everyone(ctx: &AppState, user: &User) -> ServiceResult<()> {
+    let mut presence = match presences::fetch_one(ctx, user.user_id).await {
+        Ok(presence) => presence,
+        Err(AppError::PresencesNotFound) => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    presence.privileges = user.privileges.to_bancho();
+    let presence = presences::update(ctx, presence).await?;
+    streams::broadcast_data(ctx, StreamName::Main, &presence.user_panel(), None, None).await
 }
 
 pub const fn unrestriction_message(recipient: &str) -> IrcMessage<'_> {

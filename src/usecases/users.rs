@@ -59,6 +59,13 @@ pub async fn silence_user<C: Context>(
     }
 
     // Tell all other users that the user has been silenced
+    if !fetch_one(ctx, user_id)
+        .await?
+        .privileges
+        .is_publicly_visible()
+    {
+        return Ok(());
+    }
     let user_silenced = UserSilenced {
         user_id: user_id as _,
     };
