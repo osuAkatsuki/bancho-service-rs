@@ -2,13 +2,22 @@ use crate::common::error::ServiceResult;
 use crate::settings::AppSettings;
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
+use std::time::Duration;
 
 fn make_url(endpoint: &str) -> String {
     let settings = AppSettings::get();
     format!("{}{endpoint}", settings.performance_service_base_url)
 }
 
-static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| reqwest::Client::new());
+/// A player waits for the answer, with their other requests behind it.
+const TIMEOUT: Duration = Duration::from_secs(5);
+
+static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
+    reqwest::Client::builder()
+        .timeout(TIMEOUT)
+        .build()
+        .expect("the client's settings are valid")
+});
 
 #[derive(Serialize)]
 pub struct PerformanceRequest {
