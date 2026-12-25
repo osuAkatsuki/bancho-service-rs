@@ -104,44 +104,29 @@ async fn do_verification_checks<C: Context>(
     hw_matches: AggregateMatchingHardwareResult,
 ) -> ServiceResult<()> {
     let user_profile_link = website::get_profile_link(user_id);
-    // users::ban(ctx, user_id).await?;
-    let notification =
-        format!("[{username}]({user_profile_link}) has been banned for creating a multiaccount.");
-    let _ = discord::send_logs_red_embed("User banned (Multiaccount)", &notification, None).await;
+    let notification = format!(
+        "[{username}]({user_profile_link}) couldn't log in for the first time, as it's a multiaccount."
+    );
+    let _ = discord::send_logs_red_embed("Login refused (Multiaccount)", &notification, None).await;
     for (match_user_id, hw_match) in hw_matches.user_matches {
         let match_username = &hw_match.username;
         let match_profile_link = website::get_profile_link(match_user_id);
         if hw_match.has_activated_hardware {
-            match hw_match.user_privileges.is_publicly_visible() {
-                true => {
-                    // If the user is not restricted yet,
-                    // restrict them and send the appropriate log message to discord
-                    // users::restrict(ctx, match_user_id).await?;
-                    let notification = format!(
-                        "Restricted [{}]({}) for creating a multiaccount [{}]({})",
-                        match_username, match_profile_link, username, user_profile_link,
-                    );
-                    let _ =
-                        discord::send_logs_red_embed("User restricted", &notification, None).await;
-                }
-                false => {
-                    let notification = format!(
-                        "[{match_username}]({match_profile_link}) created multiaccount [{username}]({user_profile_link})",
-                    );
-                    let _ = discord::send_logs_red_embed(
-                        "User created multiaccount",
-                        &notification,
-                        None,
-                    )
-                    .await;
-                }
-            }
+            let notification = format!(
+                "[{match_username}]({match_profile_link}) created multiaccount [{username}]({user_profile_link})",
+            );
+            let _ = discord::send_logs_red_embed("User created multiaccount", &notification, None)
+                .await;
         } else {
             let usage_percent =
                 hw_match.total_occurrences as f32 / hw_matches.total_hardware_matches as f32;
             let notification = format!(
                 "[{}]({}) may have created a multiaccount [{}]({})\nHardware Usage Percentage: {:.2}%",
-                match_username, match_profile_link, username, user_profile_link, usage_percent,
+                match_username,
+                match_profile_link,
+                username,
+                user_profile_link,
+                usage_percent * 100.0,
             );
             let _ = discord::send_hw_red_embed(
                 "Possible multiaccount association",
@@ -201,12 +186,11 @@ async fn do_regular_checks<C: Context>(
                     .await;
                 }
             } else {
-                // users::ban(ctx, user_id).await?;
                 let notification = format!(
                     "[{username}]({user_profile_link}) logged in with [{match_username}]({match_profile_link})'s hardware, who is restricted."
                 );
                 let _ = discord::send_logs_red_embed(
-                    "Banned User (Possible Multiaccount)",
+                    "Login refused (Possible Multiaccount)",
                     &notification,
                     None,
                 )
@@ -216,12 +200,11 @@ async fn do_regular_checks<C: Context>(
         } else {
             if !hw_match.user_privileges.is_publicly_visible() {
                 if match_usage_percent > 0.2 {
-                    // users::ban(ctx, user_id).await?;
                     let notification = format!(
                         "[{username}]({user_profile_link}) logged in with hardware used more than 20% by [{match_username}]({match_profile_link}), who is restricted."
                     );
                     let _ = discord::send_logs_red_embed(
-                        "Banned User (Possible Multiaccount)",
+                        "Login refused (Possible Multiaccount)",
                         &notification,
                         None,
                     )
