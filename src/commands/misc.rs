@@ -193,11 +193,14 @@ fn last_score_message(
         score.beatmap_max_combo,
         score.accuracy,
     );
-    if score.is_pass() {
-        message.push_str(&format!(" | {:.2}pp", score.performance));
-    }
-    if let Some(pp) = full_combo_pp {
-        message.push_str(&format!(" | If FC: {pp:.2}pp"));
+    let pp = score
+        .is_pass()
+        .then(|| format!("{:.2}pp", score.performance));
+    let pp_if_fc = full_combo_pp.map(|pp| format!("{pp:.2}pp if FC"));
+    match (pp, pp_if_fc) {
+        (Some(pp), Some(pp_if_fc)) => message.push_str(&format!(" | {pp} ({pp_if_fc})")),
+        (Some(pp), None) | (None, Some(pp)) => message.push_str(&format!(" | {pp}")),
+        (None, None) => {}
     }
     message
 }
@@ -310,13 +313,19 @@ mod tests {
         };
         assert_eq!(
             message(ScoreStatus::RankedScore, Some(150.0)),
-            "p | [https://x/b/75 Artist - Song [Normal]] +HD | A | 300/314x | 1 miss | 96.33% | 120.50pp | If FC: 150.00pp",
+            "p | [https://x/b/75 Artist - Song [Normal]] +HD | A | 300/314x | 1 miss | 96.33% | 120.50pp (150.00pp if FC)",
         );
         assert_eq!(
             message(ScoreStatus::Quit, None),
             "p | [https://x/b/75 Artist - Song [Normal]] +HD | Quit | 300/314x | 1 miss | 96.33%",
         );
-        assert!(message(ScoreStatus::Failed, None).contains(" | Failed | "));
-        assert!(message(ScoreStatus::Unranked, None).contains(" | A | "));
+        assert_eq!(
+            message(ScoreStatus::Failed, Some(150.0)),
+            "p | [https://x/b/75 Artist - Song [Normal]] +HD | Failed | 300/314x | 1 miss | 96.33% | 150.00pp if FC",
+        );
+        assert_eq!(
+            message(ScoreStatus::Unranked, None),
+            "p | [https://x/b/75 Artist - Song [Normal]] +HD | A | 300/314x | 1 miss | 96.33% | 120.50pp",
+        );
     }
 }
