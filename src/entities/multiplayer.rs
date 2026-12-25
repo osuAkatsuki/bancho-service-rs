@@ -55,6 +55,15 @@ impl MultiplayerMatchSlot {
         self.failed = false;
         self.completed = false;
     }
+
+    pub fn start_round(&mut self) {
+        self.status = SlotStatus::Playing.bits();
+        self.loaded = false;
+        self.skipped = false;
+        self.failed = false;
+        self.completed = false;
+    }
+
     pub fn clear(&mut self) {
         self.status = SlotStatus::Empty.bits();
         self.team = 0;

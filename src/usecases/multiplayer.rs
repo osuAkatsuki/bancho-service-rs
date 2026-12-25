@@ -839,7 +839,7 @@ pub async fn start_game<C: Context>(
         let slot_status = SlotStatus::from_bits_retain(slot.status);
         if let Some(slot_user) = slot.user {
             if slot_status.intersects(SlotStatus::Ready | SlotStatus::NotReady) {
-                slot.status = SlotStatus::Playing.bits();
+                slot.start_round();
                 streams::join(
                     ctx,
                     slot_user.session_id,
@@ -1475,38 +1475,38 @@ async fn update_match_members_presences<C: Context>(
     Ok(())
 }
 
-async fn change_playing_state<C: Context, F: Fn(&mut SlotEntity) -> &mut bool>(
+/// Marks how far the player got in the round. Returns whether everyone who plays it got this far, and their slot.
+async fn change_playing_state<C: Context>(
     ctx: &C,
     match_id: i64,
-    slot_session_id: Uuid,
-    slot_map: F,
+    session_id: Uuid,
+    playing_state: fn(&mut SlotEntity) -> &mut bool,
 ) -> ServiceResult<(bool, usize)> {
-    let mut slots = multiplayer::fetch_all_slots(ctx, match_id).await?;
-    let mut all = true;
-    let mut player_slot_id = None;
-    slots
-        .iter_mut()
-        .filter(|slot| slot.user.is_some()) // only check slots with a user
+    let (slot_id, mut slot) = multiplayer::fetch_all_slots(ctx, match_id)
+        .await?
+        .into_iter()
         .enumerate()
-        .for_each(|(id, slot)| {
-            let slot_user = slot.user.unwrap();
-            let value_binding = slot_map(slot);
-            if slot_user.session_id == slot_session_id {
-                *value_binding = true;
-                slot.loaded = true;
-                player_slot_id = Some(id);
-            } else if !(*value_binding) {
-                all = false;
-            }
-        });
+        .find(|(_, slot)| slot.user.is_some_and(|user| user.session_id == session_id))
+        .ok_or(AppError::MultiplayerUserNotInMatch)?;
+    *playing_state(&mut slot) = true;
+    slot.loaded = true;
+    multiplayer::update_slot(ctx, match_id, slot_id, slot).await?;
 
-    if player_slot_id.is_none() {
-        return Err(AppError::MultiplayerUserNotInMatch);
-    }
-    let player_slot_id = player_slot_id.unwrap();
-    let player_slot = slots[player_slot_id];
-    multiplayer::update_slot(ctx, match_id, player_slot_id, player_slot).await?;
-    Ok((all, player_slot_id))
+    // Read after writing: of two players who finish at once, at least one sees that both did.
+    let slots = multiplayer::fetch_all_slots(ctx, match_id).await?;
+    Ok((all_players_reached(slots, playing_state), slot_id))
+}
+
+/// Others in the match, such as somebody without the beatmap, don't play the round.
+fn all_players_reached(
+    slots: impl IntoIterator<Item = SlotEntity>,
+    playing_state: fn(&mut SlotEntity) -> &mut bool,
+) -> bool {
+    let mut players = slots
+        .into_iter()
+        .filter(|slot| slot.user.is_some() && slot.status == SlotStatus::Playing.bits())
+        .peekable();
+    players.peek().is_some() && players.all(|mut slot| *playing_state(&mut slot))
 }
 
 #[cfg(test)]
@@ -1583,6 +1583,40 @@ mod tests {
             invite(&NoStorage, &session, []).await,
             Err(AppError::MessagesUserSilenced)
         ));
+    }
+
+    fn slot(status: SlotStatus, loaded: bool) -> SlotEntity {
+        let mut slot = SlotEntity::default();
+        slot.prepare(SessionIdentity::default());
+        slot.status = status.bits();
+        slot.loaded = loaded;
+        slot
+    }
+
+    #[test]
+    fn waits_for_everyone_who_plays_the_round_and_nobody_else() {
+        let reached = |slots: &[SlotEntity]| {
+            all_players_reached(slots.iter().copied(), |slot| &mut slot.loaded)
+        };
+        let loaded = slot(SlotStatus::Playing, true);
+        let loading = slot(SlotStatus::Playing, false);
+        let without_the_map = slot(SlotStatus::MissingBeatmap, false);
+
+        assert!(reached(&[loaded, SlotEntity::default(), loaded]));
+        assert!(reached(&[loaded, without_the_map]));
+        assert!(!reached(&[loaded, SlotEntity::default(), loading]));
+        assert!(!reached(&[without_the_map]));
+    }
+
+    #[test]
+    fn a_new_round_forgets_the_last_one() {
+        let mut slot = slot(SlotStatus::Ready, true);
+        (slot.skipped, slot.failed, slot.completed) = (true, true, true);
+
+        slot.start_round();
+
+        assert_eq!(slot.status, SlotStatus::Playing.bits());
+        assert!(!slot.loaded && !slot.skipped && !slot.failed && !slot.completed);
     }
 
     fn multiplayer_match(match_id: i64) -> MultiplayerMatch {
