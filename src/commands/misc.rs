@@ -103,7 +103,7 @@ pub async fn roll<C: Context>(_ctx: &C, sender: &Session, max_roll: Option<i32>)
     Ok(Some(response))
 }
 
-#[command("mirror", aliases = ["m"])]
+#[command("mirror")]
 pub async fn map_mirror<C: Context>(ctx: &C, sender: &Session) -> CommandResult {
     let mut beatmap_id = None;
     if let Some(match_id) = multiplayer::fetch_session_match_id(ctx, sender.session_id).await? {
@@ -136,7 +136,7 @@ pub async fn map_mirror<C: Context>(ctx: &C, sender: &Session) -> CommandResult 
     Ok(Some(mirrors.join("\n")))
 }
 
-#[command("with", aliases = ["w"])]
+#[command("with")]
 pub async fn pp_with<C: Context>(ctx: &C, sender: &Session, args: Option<String>) -> CommandResult {
     let changes = match args.unwrap_or_default().parse::<PlayChanges>() {
         Ok(changes) => changes,
@@ -164,7 +164,7 @@ pub async fn explain_np<C: Context>(_ctx: &C, _sender: &Session) -> CommandResul
     Ok(Some(explanation.to_owned()))
 }
 
-#[command("last", aliases = ["r", "rs", "recent"])]
+#[command("last")]
 pub async fn last_user_score<C: Context>(ctx: &C, sender: &Session) -> CommandResult {
     let last_score = scores::fetch_last_user_score(ctx, sender.user_id).await?;
     let full_combo_pp = scores::fetch_full_combo_pp(&last_score)

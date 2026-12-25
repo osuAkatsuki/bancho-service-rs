@@ -12,8 +12,6 @@ use sqlx::{MySql, Pool};
 #[derive(Debug)]
 pub struct CommandProperties {
     pub name: &'static str,
-    /// Other names that players can type for the command
-    pub aliases: &'static [&'static str],
     pub forward_message: bool,
     pub required_privileges: Option<Privileges>,
     pub read_privileges: Option<Privileges>,
@@ -74,7 +72,6 @@ impl Default for CommandProperties {
     fn default() -> Self {
         CommandProperties {
             name: "",
-            aliases: &[],
             forward_message: true,
             required_privileges: None,
             read_privileges: None,
@@ -145,11 +142,7 @@ impl CommandRouter {
     }
 
     pub fn get(&self, cmd_name: &str) -> Option<&RegisteredCommand> {
-        self.commands.get(cmd_name).or_else(|| {
-            self.commands
-                .values()
-                .find(|command| command.properties.aliases.contains(&cmd_name))
-        })
+        self.commands.get(cmd_name)
     }
 
     /// The command that the player most likely meant, out of those that they may use.
@@ -261,7 +254,6 @@ impl RegisteredCommand {
         Self {
             properties: CommandProperties {
                 name,
-                aliases: &[],
                 forward_message: true,
                 required_privileges: None,
                 read_privileges: None,
@@ -277,37 +269,6 @@ mod tests {
     use crate::commands::COMMAND_ROUTER;
 
     #[test]
-    fn finds_commands_by_their_other_names() {
-        for (typed, name) in [
-            ("last", "last"),
-            ("r", "last"),
-            ("rs", "last"),
-            ("recent", "last"),
-            ("w", "with"),
-            ("m", "mirror"),
-        ] {
-            let command = COMMAND_ROUTER.get(typed).unwrap();
-            assert_eq!(command.properties.name, name, "{typed}");
-        }
-    }
-
-    #[test]
-    fn no_two_commands_share_a_name() {
-        let commands = COMMAND_ROUTER.commands.values();
-        let mut names: Vec<_> = commands
-            .flat_map(|command| {
-                [command.properties.name]
-                    .into_iter()
-                    .chain(command.properties.aliases.iter().copied())
-            })
-            .collect();
-        let count = names.len();
-        names.sort_unstable();
-        names.dedup();
-        assert_eq!(names.len(), count);
-    }
-
-    #[test]
     fn suggests_a_command_for_typos_only() {
         let suggestion = |typed| closest(typed, COMMAND_ROUTER.commands.keys().copied());
         for typed in ["mirro", "miror", "mirorr", "mirrir", "mmirror"] {
@@ -315,7 +276,17 @@ mod tests {
         }
         assert_eq!(suggestion("lastr"), Some("last"));
         assert_eq!(suggestion("wiht"), None);
-        for typed in ["", "!!", "?!?!?!?!", "faq", "cuddles", "ьшккщк"] {
+        for typed in [
+            "",
+            "r",
+            "rs",
+            "recent",
+            "!!",
+            "?!?!?!?!",
+            "faq",
+            "cuddles",
+            "ьшккщк",
+        ] {
             assert_eq!(suggestion(typed), None, "{typed}");
         }
         assert_eq!(suggestion(&"a".repeat(2000)), None);
