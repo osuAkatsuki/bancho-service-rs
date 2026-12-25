@@ -1,4 +1,5 @@
 use crate::adapters::ip_api;
+use crate::common::country_positions::country_position;
 use crate::models::location::LocationInformation;
 use bancho_protocol::structures::Country;
 use std::net::IpAddr;
@@ -7,19 +8,24 @@ use tracing::warn;
 pub async fn get_location(
     ip_address: IpAddr,
     user_country: Country,
-    show_exact: bool,
+    share_city: bool,
 ) -> LocationInformation {
     match ip_api::get_ip_info(ip_address).await {
         Ok(location) => {
             let country = location.country_code.map_or(user_country, |code| {
                 Country::try_from_iso3166_2(&code).unwrap_or(user_country)
             });
-            let location = LocationInformation {
+            let (latitude, longitude) = match share_city {
+                true => location.latitude.zip(location.longitude),
+                false => country_position(country.code()),
+            }
+            .unwrap_or((0.0, 0.0));
+            LocationInformation {
                 country,
-                latitude: location.latitude.unwrap_or(0.0),
-                longitude: location.longitude.unwrap_or(0.0),
-            };
-            location.offset_randomly(show_exact)
+                latitude,
+                longitude,
+            }
+            .offset_randomly()
         }
         Err(e) => {
             warn!(
