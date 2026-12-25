@@ -197,7 +197,7 @@ fn last_score_message(
         message.push_str(&format!(" | {:.2}pp", score.performance));
     }
     if let Some(pp) = full_combo_pp {
-        message.push_str(&format!(" | Full combo: {pp:.2}pp"));
+        message.push_str(&format!(" | If FC: {pp:.2}pp"));
     }
     message
 }
@@ -310,7 +310,7 @@ mod tests {
         };
         assert_eq!(
             message(ScoreStatus::RankedScore, Some(150.0)),
-            "p | [https://x/b/75 Artist - Song [Normal]] +HD | A | 300/314x | 1 miss | 96.33% | 120.50pp | Full combo: 150.00pp",
+            "p | [https://x/b/75 Artist - Song [Normal]] +HD | A | 300/314x | 1 miss | 96.33% | 120.50pp | If FC: 150.00pp",
         );
         assert_eq!(
             message(ScoreStatus::Quit, None),
