@@ -11,7 +11,7 @@ use crate::models::ripple::{
 };
 use crate::repositories::streams::StreamName;
 use crate::settings::AppSettings;
-use crate::usecases::{channels, dan_attempts, ripple, sessions, streams, users};
+use crate::usecases::{channels, dan_attempts, presences, ripple, sessions, streams, users};
 use axum::Json;
 use axum::extract::Query;
 use bancho_protocol::messages::server::ChatMessage;
@@ -29,7 +29,7 @@ pub async fn is_online(
 }
 
 pub async fn online_users(ctx: RequestContext) -> ServiceResponse<OnlineUsersResponse> {
-    let online_count = sessions::fetch_count(&ctx).await?;
+    let online_count = presences::fetch_visible_player_count(&ctx).await?;
     Ok(Json(OnlineUsersResponse {
         result: online_count,
         ..Default::default()
