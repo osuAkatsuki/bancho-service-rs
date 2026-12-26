@@ -49,6 +49,7 @@ pub struct RequestContext {
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", post(osu::bancho::controller).get(osu::bancho::index))
+        .route("/users", post(osu::registration::refuse))
         .nest("/api/v1", v1::router())
 }
 
