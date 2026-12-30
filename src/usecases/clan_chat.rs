@@ -7,17 +7,19 @@ use crate::usecases::{channels, sessions, streams, users};
 use bancho_protocol::messages::server::{ChannelJoinSuccess, ChannelKick};
 use uuid::Uuid;
 
-/// Moves all of a player's games to the chat of the clan that they are in now.
-pub async fn follow_player<C: Context>(ctx: &C, user_id: i64) -> ServiceResult<()> {
+/// Opens the chat of the clan that a player is in now in all of their games, and closes that of any other.
+pub async fn move_player_to_current_clan<C: Context>(ctx: &C, user_id: i64) -> ServiceResult<()> {
     let clan_id = users::fetch_clan_id(ctx, user_id).await?;
     for session in sessions::fetch_by_user_id(ctx, user_id).await? {
-        move_session(ctx, &session, clan_id).await?;
+        let joined = fetch_joined_clans(ctx, session.session_id).await?;
+        move_session(ctx, &session, &joined, clan_id).await?;
     }
     Ok(())
 }
 
-/// Moves a game out of the chat of a clan that its player isn't in anymore. Returns whether it was in one.
-pub async fn leave_former_clan<C: Context>(ctx: &C, session: &Session) -> ServiceResult<bool> {
+/// Moves a game from the chat of a clan that its player left to that of the clan they are in now, if any. Returns
+/// whether it had to. A game in no clan's chat stays as it is, because its player can have closed the chat.
+pub async fn move_from_former_clan<C: Context>(ctx: &C, session: &Session) -> ServiceResult<bool> {
     let joined = fetch_joined_clans(ctx, session.session_id).await?;
     if joined.is_empty() {
         return Ok(false);
@@ -27,7 +29,7 @@ pub async fn leave_former_clan<C: Context>(ctx: &C, session: &Session) -> Servic
     if joined.iter().all(|joined_id| Some(*joined_id) == clan_id) {
         return Ok(false);
     }
-    move_session(ctx, session, clan_id).await?;
+    move_session(ctx, session, &joined, clan_id).await?;
     Ok(true)
 }
 
@@ -42,9 +44,9 @@ pub async fn leave<C: Context>(ctx: &C, session_id: Uuid) -> ServiceResult<()> {
 async fn move_session<C: Context>(
     ctx: &C,
     session: &Session,
+    joined: &[i64],
     clan_id: Option<i64>,
 ) -> ServiceResult<()> {
-    let joined = fetch_joined_clans(ctx, session.session_id).await?;
     for former_id in joined
         .iter()
         .filter(|joined_id| Some(**joined_id) != clan_id)
@@ -52,16 +54,16 @@ async fn move_session<C: Context>(
         channels::leave(ctx, session.session_id, ChannelName::Clan(*former_id)).await?;
     }
 
-    let game = StreamName::User(session.session_id);
+    let session_stream = StreamName::User(session.session_id);
     match clan_id {
         Some(clan_id) if !joined.contains(&clan_id) => {
             channels::join(ctx, session, ChannelName::Clan(clan_id)).await?;
             let opened = ChannelJoinSuccess { name: CLAN_CHANNEL };
-            streams::broadcast_message(ctx, game, opened, None, None).await
+            streams::broadcast_message(ctx, session_stream, opened, None, None).await
         }
         None if !joined.is_empty() => {
             let closed = ChannelKick { name: CLAN_CHANNEL };
-            streams::broadcast_message(ctx, game, closed, None, None).await
+            streams::broadcast_message(ctx, session_stream, closed, None, None).await
         }
         _ => Ok(()),
     }
