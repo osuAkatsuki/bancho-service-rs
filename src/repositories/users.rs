@@ -13,7 +13,7 @@ privileges, donor_expire, frozen, notes, ban_datetime,
 previous_overwrite, whitelist, clan_id, userpage_content,
 userpage_allowed, freeze_reason, country, username_aka,
 can_custom_badge, show_custom_badge, custom_badge_icon, custom_badge_name,
-favourite_mode, play_style, vanilla_pp_leaderboards, has_free_username_change"#;
+favourite_mode, vanilla_pp_leaderboards, has_free_username_change"#;
 
 pub async fn fetch_one<C: Context>(ctx: &C, user_id: i64) -> sqlx::Result<User> {
     const QUERY: &str = const_str::concat!(
