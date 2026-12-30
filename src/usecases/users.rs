@@ -37,6 +37,15 @@ pub async fn fetch_one_by_username_safe<C: Context>(
     }
 }
 
+pub async fn fetch_clan_id<C: Context>(ctx: &C, user_id: i64) -> ServiceResult<Option<i64>> {
+    match users::fetch_clan_id(ctx, user_id).await {
+        Ok(0) => Ok(None),
+        Ok(clan_id) => Ok(Some(clan_id)),
+        Err(sqlx::Error::RowNotFound) => Err(AppError::UsersNotFound),
+        Err(e) => unexpected(e),
+    }
+}
+
 pub async fn silence_user<C: Context>(
     ctx: &C,
     user_id: i64,

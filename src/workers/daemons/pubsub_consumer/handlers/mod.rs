@@ -5,3 +5,4 @@ pub mod notification;
 pub mod silence;
 pub mod unban;
 pub mod update_cached_stats;
+pub mod update_user_clan;

@@ -37,6 +37,14 @@ pub async fn fetch_privileges<C: Context>(ctx: &C, user_id: i64) -> sqlx::Result
     Ok(Privileges::from_bits_retain(bits))
 }
 
+/// 0 if the player isn't in a clan.
+pub async fn fetch_clan_id<C: Context>(ctx: &C, user_id: i64) -> sqlx::Result<i64> {
+    sqlx::query_scalar("SELECT clan_id FROM users WHERE id = ?")
+        .bind(user_id)
+        .fetch_one(ctx.db())
+        .await
+}
+
 pub async fn fetch_one_by_username<C: Context>(ctx: &C, username: &str) -> sqlx::Result<User> {
     const QUERY: &str = const_str::concat!(
         "SELECT ",
