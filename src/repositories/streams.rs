@@ -170,8 +170,11 @@ pub async fn read_pending_messages<C: Context>(
         return Ok(vec![]);
     }
 
-    let streams: Vec<&String> = offsets.keys().collect();
-    let ids: Vec<&String> = offsets.values().collect();
+    // What is sent to the session itself comes first, so that a chat opens before its messages arrive
+    let own_stream = make_key(StreamName::User(session_id));
+    let mut offsets: Vec<(String, String)> = offsets.into_iter().collect();
+    offsets.sort_by_key(|(stream_name, _)| *stream_name != own_stream);
+    let (streams, ids): (Vec<String>, Vec<String>) = offsets.into_iter().unzip();
     let reply: Option<StreamReadReply> = redis.xread(&streams, &ids).await?;
     match reply {
         None => Ok(vec![]),

@@ -33,6 +33,8 @@ pub enum AppError {
     ChannelsUnauthorized,
     ChannelsInvalidName,
 
+    ClansUserNotInClan,
+
     /// 0: Syntax, 1: Type Signature, 2: Typed Syntax
     CommandsInvalidSyntax(&'static str, &'static str, &'static str),
     CommandsInvalidArgument(&'static str),
@@ -101,6 +103,8 @@ impl AppError {
             AppError::ChannelsUnauthorized => "channels.unauthorized",
             AppError::ChannelsInvalidName => "channels.invalid_name",
 
+            AppError::ClansUserNotInClan => "clans.user_not_in_clan",
+
             AppError::CommandsInvalidSyntax(_, _, _) => "commands.invalid_syntax",
             AppError::CommandsInvalidArgument(_) => "commands.invalid_argument",
             AppError::CommandsUnknownCommand => "commands.unknown_command",
@@ -160,6 +164,8 @@ impl AppError {
                 "You do not have permission to send messages to this channel."
             }
             AppError::ChannelsInvalidName => "Invalid Channel Name (must start with `#`)",
+
+            AppError::ClansUserNotInClan => "You are not in a clan.",
 
             AppError::CommandsInvalidSyntax(_, _, _) => "Invalid Command Syntax",
             AppError::CommandsInvalidArgument(_) => "Invalid Command Argument",
@@ -247,6 +253,7 @@ impl AppError {
             AppError::BadgesNotFound
             | AppError::BeatmapsNotFound
             | AppError::ChannelsNotFound
+            | AppError::ClansUserNotInClan
             | AppError::CommandsUnknownCommand
             | AppError::MultiplayerNotFound
             | AppError::MultiplayerSlotNotFound

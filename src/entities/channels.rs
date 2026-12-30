@@ -4,10 +4,11 @@ use std::fmt::{Display, Formatter};
 use std::str::FromStr;
 use uuid::Uuid;
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug, PartialEq)]
 pub enum ChannelName<'a> {
     Spectator(Uuid),
     Multiplayer(i64),
+    Clan(i64),
     Chat(&'a str),
 }
 
@@ -33,7 +34,13 @@ impl<'a> ChannelName<'a> {
                     let match_id = i64::from_str(match_id_str)?;
                     Ok(ChannelName::Multiplayer(match_id))
                 }
-                None => Ok(ChannelName::Chat(key)),
+                None => match key.strip_prefix("#clan_") {
+                    Some(clan_id_str) => {
+                        let clan_id = i64::from_str(clan_id_str)?;
+                        Ok(ChannelName::Clan(clan_id))
+                    }
+                    None => Ok(ChannelName::Chat(key)),
+                },
             },
         }
     }
@@ -43,6 +50,7 @@ impl<'a> ChannelName<'a> {
             ChannelName::Chat(channel_name) => channel_name,
             ChannelName::Spectator(_) => "#spectator",
             ChannelName::Multiplayer(_) => "#multiplayer",
+            ChannelName::Clan(_) => "#clan",
         }
     }
 
@@ -54,6 +62,8 @@ impl<'a> ChannelName<'a> {
         match self {
             ChannelName::Spectator(host_session_id) => StreamName::Spectator(host_session_id),
             ChannelName::Multiplayer(match_id) => StreamName::Multiplayer(match_id),
+            // Clans have no stream besides their chat. The main one would tell everybody how many members are online.
+            ChannelName::Clan(_) => StreamName::Channel(self),
             ChannelName::Chat(channel_name) => match channel_name {
                 "#plus" | "#supporter" | "#premium" => StreamName::Donator,
                 "#staff" => StreamName::Staff,
@@ -69,7 +79,32 @@ impl Display for ChannelName<'_> {
         match self {
             ChannelName::Spectator(uuid) => write!(f, "#spectator_{}", uuid),
             ChannelName::Multiplayer(match_id) => write!(f, "#multiplayer_{}", match_id),
+            ChannelName::Clan(clan_id) => write!(f, "#clan_{}", clan_id),
             ChannelName::Chat(name) => Display::fmt(name, f),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_back_the_keys_it_writes() {
+        for name in [
+            ChannelName::Spectator(Uuid::from_u128(1)),
+            ChannelName::Multiplayer(2),
+            ChannelName::Clan(3),
+            ChannelName::Chat("#osu"),
+        ] {
+            let key = name.to_string();
+            assert_eq!(ChannelName::from_key(&key).unwrap(), name);
+        }
+    }
+
+    #[test]
+    fn shows_member_counts_of_clan_chats_only_in_them() {
+        let stream = ChannelName::Clan(3).get_update_stream();
+        assert!(matches!(stream, StreamName::Channel(ChannelName::Clan(3))));
     }
 }

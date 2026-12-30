@@ -6,7 +6,7 @@ use crate::models::bancho::{BanchoResponse, LoginArgs, LoginError};
 use crate::models::sessions::Session;
 use crate::repositories::streams::StreamName;
 use crate::usecases::{
-    bancho_settings, channels, messages, presences, relationships, sessions, streams,
+    bancho_settings, channels, messages, presences, relationships, sessions, streams, users,
 };
 use bancho_protocol::concat_messages;
 use bancho_protocol::messages::server::{
@@ -105,22 +105,30 @@ pub async fn handle(ctx: &RequestContext, args: LoginArgs) -> BanchoResponse {
     )
     .await;
     let _ = streams::join(ctx, session.session_id, StreamName::Main).await;
-    join_special_channel(ctx, &mut response, &session, "#osu").await;
-    join_special_channel(ctx, &mut response, &session, "#announce").await;
+    join_special_channel(ctx, &mut response, &session, ChannelName::Chat("#osu")).await;
+    join_special_channel(ctx, &mut response, &session, ChannelName::Chat("#announce")).await;
 
     if session.privileges.is_donor() {
         let _ = streams::join(ctx, session.session_id, StreamName::Donator).await;
-        join_special_channel(ctx, &mut response, &session, "#plus").await;
+        join_special_channel(ctx, &mut response, &session, ChannelName::Chat("#plus")).await;
     }
 
     if session.privileges.is_staff() {
         let _ = streams::join(ctx, session.session_id, StreamName::Staff).await;
-        join_special_channel(ctx, &mut response, &session, "#staff").await;
+        join_special_channel(ctx, &mut response, &session, ChannelName::Chat("#staff")).await;
     }
 
     if session.privileges.is_developer() {
         let _ = streams::join(ctx, session.session_id, StreamName::Dev).await;
-        join_special_channel(ctx, &mut response, &session, "#devlog").await;
+        join_special_channel(ctx, &mut response, &session, ChannelName::Chat("#devlog")).await;
+    }
+
+    match users::fetch_clan_id(ctx, session.user_id).await {
+        Ok(Some(clan_id)) => {
+            join_special_channel(ctx, &mut response, &session, ChannelName::Clan(clan_id)).await;
+        }
+        Ok(None) => {}
+        Err(e) => error!("Failed to fetch clan during login: {e:?}"),
     }
 
     match channels::fetch_all(ctx).await {
@@ -191,15 +199,17 @@ pub async fn handle(ctx: &RequestContext, args: LoginArgs) -> BanchoResponse {
     BanchoResponse::ok(session.session_id, response.concat())
 }
 
-async fn join_special_channel<'a>(
+async fn join_special_channel(
     ctx: &RequestContext,
     response: &mut Vec<Vec<u8>>,
     session: &Session,
-    channel_name: &'a str,
+    channel_name: ChannelName<'_>,
 ) {
-    match channels::join(ctx, &session, ChannelName::Chat(channel_name)).await {
+    match channels::join(ctx, &session, channel_name).await {
         Ok(_) => {
-            let success = ChannelJoinSuccess { name: channel_name };
+            let success = ChannelJoinSuccess {
+                name: channel_name.to_bancho(),
+            };
             response.push(success.as_message().serialize());
         }
         Err(e) => {

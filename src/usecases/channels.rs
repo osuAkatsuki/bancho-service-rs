@@ -5,7 +5,7 @@ use crate::models::channels::Channel;
 use crate::models::sessions::Session;
 use crate::repositories::channels;
 use crate::repositories::streams::StreamName;
-use crate::usecases::{multiplayer, spectators, streams};
+use crate::usecases::{multiplayer, spectators, streams, users};
 use bancho_protocol::messages::server::ChannelInfo;
 use tracing::{error, info};
 use uuid::Uuid;
@@ -30,6 +30,12 @@ pub async fn get_channel_name<'a, C: Context>(
                 .ok_or(AppError::MultiplayerUserNotInMatch)?;
             Ok(ChannelName::Multiplayer(match_id))
         }
+        "#clan" => {
+            let clan_id = users::fetch_clan_id(ctx, session.user_id)
+                .await?
+                .ok_or(AppError::ClansUserNotInClan)?;
+            Ok(ChannelName::Clan(clan_id))
+        }
         channel_name => Ok(ChannelName::Chat(channel_name)),
     }
 }
@@ -41,6 +47,7 @@ pub async fn fetch_one<C: Context>(
     match channel_name {
         ChannelName::Spectator(_) => Ok(Channel::spectator()),
         ChannelName::Multiplayer(_) => Ok(Channel::multiplayer()),
+        ChannelName::Clan(_) => Ok(Channel::clan()),
         ChannelName::Chat(channel_name) => match channels::fetch_one(ctx, channel_name).await {
             Ok(channel) => Ok(Channel::from(channel)),
             Err(sqlx::Error::RowNotFound) => Err(AppError::ChannelsNotFound),
@@ -55,6 +62,17 @@ pub async fn fetch_all<C: Context>(ctx: &C) -> ServiceResult<Vec<Channel>> {
             .into_iter()
             .map(|channel| Channel::from(channel))
             .collect()),
+        Err(e) => unexpected(e),
+    }
+}
+
+/// The keys of the channels that a session is in.
+pub async fn fetch_session_channels<C: Context>(
+    ctx: &C,
+    session_id: Uuid,
+) -> ServiceResult<Vec<String>> {
+    match channels::fetch_session_channels(ctx, session_id).await {
+        Ok(channels) => Ok(channels),
         Err(e) => unexpected(e),
     }
 }

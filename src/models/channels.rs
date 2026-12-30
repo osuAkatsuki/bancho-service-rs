@@ -53,6 +53,16 @@ impl Channel {
             status: false,
         }
     }
+
+    pub fn clan() -> Self {
+        Self {
+            name: "#clan".to_owned(),
+            description: "Clan Channel".to_owned(),
+            read_privileges: Privileges::None,
+            write_privileges: Privileges::None,
+            status: true,
+        }
+    }
 }
 
 impl From<Entity> for Channel {

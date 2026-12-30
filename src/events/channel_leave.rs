@@ -2,7 +2,7 @@ use crate::api::RequestContext;
 use crate::common::error::AppError;
 use crate::events::EventResult;
 use crate::models::sessions::Session;
-use crate::usecases::channels;
+use crate::usecases::{channels, clan_chat};
 use bancho_protocol::messages::client::LeaveChannel;
 
 pub async fn handle(
@@ -13,6 +13,10 @@ pub async fn handle(
     match args.name {
         "#highlight" | "#userlog" => Ok(None),
         channel_name if !channel_name.starts_with('#') => Ok(None),
+        "#clan" => {
+            clan_chat::leave(ctx, session.session_id).await?;
+            Ok(None)
+        }
         channel_name => match channels::get_channel_name(ctx, session, channel_name).await {
             Ok(name) => {
                 channels::leave(ctx, session.session_id, name).await?;
