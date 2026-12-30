@@ -1,4 +1,4 @@
-use crate::entities::channels::{CLAN_CHANNEL, Channel as Entity};
+use crate::entities::channels::Channel as Entity;
 use crate::models::privileges::Privileges;
 
 pub struct Channel {
@@ -56,7 +56,7 @@ impl Channel {
 
     pub fn clan() -> Self {
         Self {
-            name: CLAN_CHANNEL.to_owned(),
+            name: "#clan".to_owned(),
             description: "Clan Channel".to_owned(),
             read_privileges: Privileges::None,
             write_privileges: Privileges::None,

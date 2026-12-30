@@ -1,6 +1,6 @@
 use crate::common::context::Context;
 use crate::common::error::ServiceResult;
-use crate::entities::channels::{CLAN_CHANNEL, ChannelName};
+use crate::entities::channels::ChannelName;
 use crate::models::sessions::Session;
 use crate::repositories::streams::StreamName;
 use crate::usecases::{channels, sessions, streams, users};
@@ -58,11 +58,11 @@ async fn move_session<C: Context>(
     match clan_id {
         Some(clan_id) if !joined.contains(&clan_id) => {
             channels::join(ctx, session, ChannelName::Clan(clan_id)).await?;
-            let opened = ChannelJoinSuccess { name: CLAN_CHANNEL };
+            let opened = ChannelJoinSuccess { name: "#clan" };
             streams::broadcast_message(ctx, session_stream, opened, None, None).await
         }
         None if !joined.is_empty() => {
-            let closed = ChannelKick { name: CLAN_CHANNEL };
+            let closed = ChannelKick { name: "#clan" };
             streams::broadcast_message(ctx, session_stream, closed, None, None).await
         }
         _ => Ok(()),
@@ -71,7 +71,7 @@ async fn move_session<C: Context>(
 
 async fn fetch_joined_clans<C: Context>(ctx: &C, session_id: Uuid) -> ServiceResult<Vec<i64>> {
     let mut clan_ids = vec![];
-    for channel in channels::fetch_joined(ctx, session_id).await? {
+    for channel in channels::fetch_session_channels(ctx, session_id).await? {
         if let ChannelName::Clan(clan_id) = ChannelName::from_key(&channel)? {
             clan_ids.push(clan_id);
         }

@@ -1,6 +1,6 @@
 use crate::common::context::Context;
 use crate::common::error::{AppError, ServiceResult, unexpected};
-use crate::entities::channels::{CLAN_CHANNEL, ChannelName};
+use crate::entities::channels::ChannelName;
 use crate::models::channels::Channel;
 use crate::models::sessions::Session;
 use crate::repositories::channels;
@@ -30,7 +30,7 @@ pub async fn get_channel_name<'a, C: Context>(
                 .ok_or(AppError::MultiplayerUserNotInMatch)?;
             Ok(ChannelName::Multiplayer(match_id))
         }
-        CLAN_CHANNEL => {
+        "#clan" => {
             let clan_id = users::fetch_clan_id(ctx, session.user_id)
                 .await?
                 .ok_or(AppError::ClansUserNotInClan)?;
@@ -67,7 +67,10 @@ pub async fn fetch_all<C: Context>(ctx: &C) -> ServiceResult<Vec<Channel>> {
 }
 
 /// The keys of the channels that a session is in.
-pub async fn fetch_joined<C: Context>(ctx: &C, session_id: Uuid) -> ServiceResult<Vec<String>> {
+pub async fn fetch_session_channels<C: Context>(
+    ctx: &C,
+    session_id: Uuid,
+) -> ServiceResult<Vec<String>> {
     match channels::fetch_session_channels(ctx, session_id).await {
         Ok(channels) => Ok(channels),
         Err(e) => unexpected(e),
@@ -116,7 +119,7 @@ pub async fn leave<C: Context>(
 }
 
 pub async fn leave_all<C: Context>(ctx: &C, session_id: Uuid) -> ServiceResult<()> {
-    let channels = fetch_joined(ctx, session_id).await?;
+    let channels = channels::fetch_session_channels(ctx, session_id).await?;
     for channel in channels {
         match leave(ctx, session_id, ChannelName::from_key(&channel)?).await {
             Ok(_) => {}
