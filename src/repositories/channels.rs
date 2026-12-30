@@ -1,5 +1,6 @@
 use crate::common::context::{Context, PoolContext};
 use crate::entities::channels::{Channel, ChannelName};
+use crate::repositories::streams;
 use redis::AsyncCommands;
 use std::ops::DerefMut;
 use uuid::Uuid;
@@ -65,16 +66,25 @@ pub async fn member_count<C: Context>(
     Ok(redis.scard(members_key).await?)
 }
 
+/// Joins the channel and its messages, from the given one on, at once. If a request to leave ran in between, the session
+/// could go on to read a channel that it isn't a member of.
 pub async fn join<C: Context>(
     ctx: &C,
     session_id: Uuid,
     channel_name: ChannelName<'_>,
+    latest_message_id: String,
 ) -> anyhow::Result<usize> {
     let mut redis = ctx.redis().await?;
     let session_channels_key = make_session_channels_key(session_id);
     let members_key = make_channel_members_key(&channel_name);
     let member_count: [usize; 1] = redis::pipe()
         .atomic()
+        .hset(
+            streams::make_offsets_key(session_id),
+            streams::make_key(channel_name.get_message_stream()),
+            latest_message_id,
+        )
+        .ignore()
         .sadd(session_channels_key, channel_name.to_string())
         .ignore()
         .sadd(&members_key, session_id.to_string())
@@ -85,6 +95,7 @@ pub async fn join<C: Context>(
     Ok(member_count[0])
 }
 
+/// Leaves the channel and its messages at once.
 pub async fn leave<C: Context>(
     ctx: &C,
     session_id: Uuid,
@@ -95,6 +106,11 @@ pub async fn leave<C: Context>(
     let members_key = make_channel_members_key(&channel_name);
     let member_count: [usize; 1] = redis::pipe()
         .atomic()
+        .hdel(
+            streams::make_offsets_key(session_id),
+            streams::make_key(channel_name.get_message_stream()),
+        )
+        .ignore()
         .srem(session_channels_key, channel_name.to_string())
         .ignore()
         .srem(&members_key, session_id.to_string())

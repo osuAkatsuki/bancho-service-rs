@@ -98,11 +98,11 @@ impl Display for StreamName<'_> {
 
 const BASE_KEY: &str = "akatsuki:bancho:streams";
 const ALL_KEY: &str = const_str::concat!(BASE_KEY, ":*");
-fn make_key(stream_name: StreamName) -> String {
+pub(super) fn make_key(stream_name: StreamName) -> String {
     format!("{BASE_KEY}:{stream_name}")
 }
 
-fn make_offsets_key<T: Display>(session_id: T) -> String {
+pub(super) fn make_offsets_key<T: Display>(session_id: T) -> String {
     format!("akatsuki:bancho:sessions:{session_id}:stream_offsets")
 }
 

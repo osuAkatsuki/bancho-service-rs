@@ -69,9 +69,10 @@ pub async fn join<C: Context>(
         return Err(AppError::ChannelsUnauthorized);
     }
 
-    let stream_name = channel_name.get_message_stream();
-    streams::join(ctx, session.session_id, stream_name).await?;
-    let member_count = channels::join(ctx, session.session_id, channel_name).await?;
+    let message_stream = channel_name.get_message_stream();
+    let latest_message_id = streams::get_latest_message_id(ctx, message_stream).await?;
+    let member_count =
+        channels::join(ctx, session.session_id, channel_name, latest_message_id).await?;
     info!(
         channel_name = channel_name.to_string(),
         member_count, "User joined channel."
@@ -88,8 +89,6 @@ pub async fn leave<C: Context>(
     channel_name: ChannelName<'_>,
 ) -> ServiceResult<(Channel, usize)> {
     let channel = fetch_one(ctx, channel_name).await?;
-    let stream_name = channel_name.get_message_stream();
-    streams::leave(ctx, session_id, stream_name).await?;
     let member_count = channels::leave(ctx, session_id, channel_name).await?;
     info!(
         channel_name = channel_name.to_string(),
