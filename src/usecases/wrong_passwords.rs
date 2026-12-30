@@ -13,6 +13,8 @@ const LIMIT_PER_KNOWN_ADDRESS: u64 = 100;
 /// Counts as a wrong password until [`Attempt::undo`] is called. Counting only after
 /// checking the password would let many guesses through at the same moment.
 pub struct Attempt {
+    ip_addr: IpAddr,
+    user_id: Option<i64>,
     fingerprint: String,
     added_to: Vec<String>,
 }
@@ -25,6 +27,26 @@ impl Attempt {
             self.added_to.push(key);
         }
         Ok((count, is_new))
+    }
+
+    /// Has to be called if the password was wrong. The same one is only logged once an hour.
+    pub fn log_failure(&self) {
+        if !self.added_to.is_empty() {
+            self.log(false);
+        }
+    }
+
+    /// Never includes what was entered, because people sometimes type their password into
+    /// the wrong field. Lines with this event are kept for a shorter time than others,
+    /// because of the address (see config/loki in hetzner-infra).
+    fn log(&self, refused: bool) {
+        warn!(
+            event = "failed_login",
+            ip = %self.ip_addr,
+            user_id = self.user_id,
+            refused,
+            "Failed login"
+        );
     }
 
     /// Has to be called if the password was right.
@@ -52,6 +74,8 @@ pub async fn begin_attempt<C: Context>(
 ) -> ServiceResult<Attempt> {
     let account = account_name(user_id, username_safe);
     let mut attempt = Attempt {
+        ip_addr,
+        user_id,
         fingerprint: make_fingerprint(&account, password_md5),
         added_to: vec![],
     };
@@ -72,8 +96,8 @@ pub async fn begin_attempt<C: Context>(
         return Ok(attempt);
     }
 
+    attempt.log(true);
     attempt.undo(ctx).await?;
-    warn!(user_id, "Refused a password after too many wrong ones");
     Err(AppError::SessionsTooManyWrongPasswords)
 }
 
