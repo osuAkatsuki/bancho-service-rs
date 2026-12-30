@@ -42,7 +42,6 @@ pub struct User {
     pub custom_badge_icon: String,
     pub custom_badge_name: String,
     pub favourite_mode: i16,
-    pub playstyle: i16,
     pub vanilla_pp_leaderboards: bool,
     pub has_free_username_change: bool,
 }
@@ -123,7 +122,6 @@ impl TryFrom<UserEntity> for User {
             custom_badge_icon: value.custom_badge_icon,
             custom_badge_name: value.custom_badge_name,
             favourite_mode: value.favourite_mode,
-            playstyle: value.play_style,
             vanilla_pp_leaderboards: value.vanilla_pp_leaderboards,
             has_free_username_change: value.has_free_username_change,
         })

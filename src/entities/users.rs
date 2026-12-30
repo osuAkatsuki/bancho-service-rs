@@ -30,7 +30,6 @@ pub struct User {
     pub custom_badge_icon: String,
     pub custom_badge_name: String,
     pub favourite_mode: i16,
-    pub play_style: i16,
     pub vanilla_pp_leaderboards: bool,
     pub has_free_username_change: bool,
 }
