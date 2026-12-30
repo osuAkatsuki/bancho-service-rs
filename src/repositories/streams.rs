@@ -98,11 +98,11 @@ impl Display for StreamName<'_> {
 
 const BASE_KEY: &str = "akatsuki:bancho:streams";
 const ALL_KEY: &str = const_str::concat!(BASE_KEY, ":*");
-fn make_key(stream_name: StreamName) -> String {
+pub(super) fn make_key(stream_name: StreamName) -> String {
     format!("{BASE_KEY}:{stream_name}")
 }
 
-fn make_offsets_key<T: Display>(session_id: T) -> String {
+pub(super) fn make_offsets_key<T: Display>(session_id: T) -> String {
     format!("akatsuki:bancho:sessions:{session_id}:stream_offsets")
 }
 
@@ -165,7 +165,7 @@ pub async fn read_pending_messages<C: Context>(
     session_id: Uuid,
 ) -> anyhow::Result<Vec<StreamReadMessage>> {
     let mut redis = ctx.redis().await?;
-    let mut offsets = get_offsets(&mut redis, session_id).await?;
+    let offsets = get_offsets(&mut redis, session_id).await?;
     if offsets.is_empty() {
         return Ok(vec![]);
     }
@@ -176,22 +176,16 @@ pub async fn read_pending_messages<C: Context>(
     match reply {
         None => Ok(vec![]),
         Some(reply) => {
-            let messages = reply
-                .streams
-                .into_iter()
-                .flat_map(|stream| {
-                    if let Some(last_id) = stream.messages.last() {
-                        offsets.insert(stream.stream_name, last_id.message_id.clone());
-                    } else {
-                        offsets.remove(&stream.stream_name);
-                    }
+            let mut read_offsets = vec![];
+            let mut messages = vec![];
+            for stream in reply.streams {
+                if let Some(last_message) = stream.messages.last() {
+                    read_offsets.push((stream.stream_name, last_message.message_id.clone()));
+                }
+                messages.extend(stream.messages);
+            }
 
-                    stream.messages
-                })
-                .collect::<Vec<_>>();
-
-            // Update the users' streams offsets after reading messages from stream
-            set_offsets(&mut redis, session_id, offsets).await?;
+            advance_offsets(&mut redis, session_id, &read_offsets).await?;
             Ok(messages)
         }
     }
@@ -281,15 +275,26 @@ async fn get_offsets(
     Ok(redis.hgetall(offsets_key).await?)
 }
 
-async fn set_offsets(
+/// Only for streams that the session is still in. Another process can take it out of one while it's reading, such as
+/// when a player is kicked from a chat, and must not be undone.
+async fn advance_offsets(
     redis: &mut MultiplexedConnection,
     session_id: Uuid,
-    offsets: HashMap<String, String>,
+    read_offsets: &[(String, String)],
 ) -> anyhow::Result<()> {
-    let offsets_key = make_offsets_key(&session_id);
-    let items: Vec<(&str, &str)> = offsets
-        .iter()
-        .map(|(k, v)| (k.as_str(), v.as_str()))
-        .collect();
-    Ok(redis.hset_multiple(offsets_key, items.as_slice()).await?)
+    const ADVANCE_EXISTING: &str = r#"
+        for i = 1, #ARGV, 2 do
+            if redis.call('HEXISTS', KEYS[1], ARGV[i]) == 1 then
+                redis.call('HSET', KEYS[1], ARGV[i], ARGV[i + 1])
+            end
+        end
+    "#;
+
+    let script = redis::Script::new(ADVANCE_EXISTING);
+    let mut invocation = script.key(make_offsets_key(session_id));
+    for (stream_name, message_id) in read_offsets {
+        invocation.arg(stream_name).arg(message_id);
+    }
+    let _: () = invocation.invoke_async(redis).await?;
+    Ok(())
 }

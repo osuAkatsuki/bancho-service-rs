@@ -125,6 +125,16 @@ pub async fn fetch_all<C: Context>(ctx: &C) -> ServiceResult<Vec<String>> {
     }
 }
 
+pub async fn get_latest_message_id<C: Context>(
+    ctx: &C,
+    stream_name: StreamName<'_>,
+) -> ServiceResult<String> {
+    match streams::get_latest_message_id(ctx, stream_name).await {
+        Ok(message_id) => Ok(message_id),
+        Err(e) => unexpected(e),
+    }
+}
+
 pub async fn get_latest_message_timestamp<C: Context>(
     ctx: &C,
     stream_name: StreamName<'_>,
