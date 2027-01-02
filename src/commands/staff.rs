@@ -77,7 +77,11 @@ pub async fn edit_map<C: Context>(ctx: &C, sender: &Session, args: EditMapArgs) 
             {
                 let _ = news::create_map_news(ctx, kind, &beatmap, sender.user_id).await;
             }
-            Ok(Some("Map status changed".to_owned()))
+            Ok(Some(map_status_answer(
+                new_status,
+                previous_status,
+                &beatmap.song_name,
+            )))
         }
         "set" => {
             // change_set_status returns only the difficulties whose status changed.
@@ -110,12 +114,63 @@ pub async fn edit_map<C: Context>(ctx: &C, sender: &Session, args: EditMapArgs) 
                 )
                 .await;
             }
-            Ok(Some("Set status changed".to_owned()))
+            Ok(Some(set_status_answer(
+                new_status,
+                &last_np.beatmap_song_name,
+                changed_beatmaps.len(),
+            )))
         }
         _ => {
             let reply = format!("Invalid scope! Valid scopes are: map, set");
             return Ok(Some(reply));
         }
+    }
+}
+
+/// The answer to `!map ACTION map`, such as "Ranked: Artist - Title [Insane]".
+fn map_status_answer(
+    new_status: RankedStatus,
+    previous_status: RankedStatus,
+    song_name: &str,
+) -> String {
+    let (changed, unchanged) = status_names(new_status);
+    match previous_status == new_status {
+        true => format!("Already {unchanged}: {song_name}"),
+        false => format!("{changed}: {song_name}"),
+    }
+}
+
+/// The answer to `!map ACTION set`, such as "Ranked: Artist - Title (4 difficulties changed)",
+/// which names the set after `song_name`, the name of one of its difficulties.
+fn set_status_answer(new_status: RankedStatus, song_name: &str, changed_count: usize) -> String {
+    let (changed, unchanged) = status_names(new_status);
+    let set_name = news::song_name_without_version(song_name);
+    match changed_count {
+        0 => format!("Already {unchanged}: {set_name} (all difficulties)"),
+        1 => format!("{changed}: {set_name} (1 difficulty changed)"),
+        n => format!("{changed}: {set_name} ({n} difficulties changed)"),
+    }
+}
+
+/// A status's name at the start of an answer and after "Already".
+fn status_names(status: RankedStatus) -> (&'static str, &'static str) {
+    match status {
+        RankedStatus::Pending => ("Unranked", "unranked"),
+        RankedStatus::Ranked => ("Ranked", "ranked"),
+        RankedStatus::Approved => ("Approved", "approved"),
+        RankedStatus::Qualified => ("Qualified", "qualified"),
+        RankedStatus::Loved => ("Loved", "loved"),
+    }
+}
+
+/// The answer to a beatmap nominator's /np that names no readable map, which leaves `!map`
+/// acting on `last_song_name`, the map of their last readable /np or play.
+pub fn unreadable_np_answer(last_song_name: Option<&str>) -> String {
+    match last_song_name {
+        Some(song_name) => {
+            format!("Couldn't read the map from this /np. !map still points to: {song_name}")
+        }
+        None => "Couldn't read the map from this /np, and !map has no earlier map yet.".to_owned(),
     }
 }
 
@@ -621,4 +676,93 @@ pub async fn unsilence_user<C: Context>(
         target_profile, target_user.username
     );
     Ok(Some(osu_format_reply))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_the_changed_map() {
+        assert_eq!(
+            map_status_answer(
+                RankedStatus::Ranked,
+                RankedStatus::Pending,
+                "Artist - Title [Insane]"
+            ),
+            "Ranked: Artist - Title [Insane]"
+        );
+    }
+
+    #[test]
+    fn names_a_map_that_already_had_the_status() {
+        assert_eq!(
+            map_status_answer(
+                RankedStatus::Loved,
+                RankedStatus::Loved,
+                "Artist - Title [Insane]"
+            ),
+            "Already loved: Artist - Title [Insane]"
+        );
+    }
+
+    #[test]
+    fn calls_pending_unranked() {
+        assert_eq!(
+            map_status_answer(
+                RankedStatus::Pending,
+                RankedStatus::Ranked,
+                "Artist - Title [Insane]"
+            ),
+            "Unranked: Artist - Title [Insane]"
+        );
+    }
+
+    #[test]
+    fn names_a_set_with_one_changed_difficulty() {
+        assert_eq!(
+            set_status_answer(RankedStatus::Ranked, "Artist - Title [Easy]", 1),
+            "Ranked: Artist - Title (1 difficulty changed)"
+        );
+    }
+
+    #[test]
+    fn names_a_set_with_several_changed_difficulties() {
+        assert_eq!(
+            set_status_answer(RankedStatus::Loved, "Artist - Title [Easy]", 4),
+            "Loved: Artist - Title (4 difficulties changed)"
+        );
+    }
+
+    #[test]
+    fn names_a_set_that_already_had_the_status() {
+        assert_eq!(
+            set_status_answer(RankedStatus::Ranked, "Artist - Title [Easy]", 0),
+            "Already ranked: Artist - Title (all difficulties)"
+        );
+    }
+
+    #[test]
+    fn keeps_brackets_of_the_title_in_a_set_name() {
+        assert_eq!(
+            set_status_answer(RankedStatus::Ranked, "Artist - Title [TV Size] [Hard]", 2),
+            "Ranked: Artist - Title [TV Size] (2 difficulties changed)"
+        );
+    }
+
+    #[test]
+    fn names_the_map_an_unreadable_np_leaves_as_target() {
+        assert_eq!(
+            unreadable_np_answer(Some("Artist - Title [Insane]")),
+            "Couldn't read the map from this /np. !map still points to: Artist - Title [Insane]"
+        );
+    }
+
+    #[test]
+    fn says_when_an_unreadable_np_leaves_no_target() {
+        assert_eq!(
+            unreadable_np_answer(None),
+            "Couldn't read the map from this /np, and !map has no earlier map yet."
+        );
+    }
 }

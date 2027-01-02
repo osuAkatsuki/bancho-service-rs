@@ -69,7 +69,7 @@ pub async fn create_set_news<C: Context>(
 /// Turns a difficulty's song name, "Artist - Title [Version]", into its set's
 /// "Artist - Title" by removing the last " [...]" group. A name that does not
 /// end in "]" carries no version and is returned unchanged.
-fn song_name_without_version(song_name: &str) -> &str {
+pub fn song_name_without_version(song_name: &str) -> &str {
     match song_name.rfind(" [") {
         Some(version_start) if song_name.ends_with(']') => &song_name[..version_start],
         _ => song_name,
