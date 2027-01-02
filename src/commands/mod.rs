@@ -18,6 +18,7 @@ use crate::common::context::Context;
 use crate::common::error::ServiceResult;
 use crate::models::messages::Recipient;
 use crate::models::performance::PerformanceRequestArgs;
+use crate::models::privileges::Privileges;
 use crate::models::sessions::Session;
 use crate::models::tillerino::NowPlayingMessage;
 use crate::usecases::{performance, tillerino};
@@ -120,6 +121,18 @@ pub async fn try_handle_command<C: Context>(
             }
             false => Ok(None),
         }
+    } else if recipient.is_bot()
+        && session.has_all_privileges(Privileges::AdminManageBeatmaps)
+        && NowPlayingMessage::is_unreadable(message_content)
+    {
+        // A nominator's next !map acts on their last readable /np,
+        // so they are told this one wasn't read.
+        let last_np = tillerino::fetch_last_np(ctx, session.session_id).await?;
+        let last_song_name = last_np.as_ref().map(|np| np.beatmap_song_name.as_str());
+        Ok(Some(CommandResponse {
+            answer: Some(staff::unreadable_np_answer(last_song_name)),
+            ..Default::default()
+        }))
     } else {
         Ok(None)
     }

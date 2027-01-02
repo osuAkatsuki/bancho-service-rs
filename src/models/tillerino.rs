@@ -1,6 +1,9 @@
 use bancho_protocol::structures::{Mode, Mods};
 use std::str::FromStr;
 
+const NP_PREFIX: &str = "\x01ACTION is ";
+const NP_ACTIONS: [&str; 4] = ["listening to", "playing", "editing", "watching"];
+
 /// Represents the data sent by the osu! stable client when executing the /np command
 #[derive(Debug)]
 pub struct NowPlayingMessage<'a> {
@@ -12,12 +15,19 @@ pub struct NowPlayingMessage<'a> {
 }
 
 impl<'a> NowPlayingMessage<'a> {
-    pub fn parse(content: &'a str) -> Option<Self> {
-        const NP_ACTIONS: [&str; 4] = ["listening to", "playing", "editing", "watching"];
+    /// Whether `content` starts like an /np, with an action and a map link, but names no
+    /// map that `parse` can read, such as a link without a difficulty ID.
+    pub fn is_unreadable(content: &str) -> bool {
+        let starts_like_np = content.strip_prefix(NP_PREFIX).is_some_and(|rest| {
+            NP_ACTIONS
+                .iter()
+                .any(|action| rest.starts_with(&format!("{action} [")))
+        });
+        starts_like_np && NowPlayingMessage::parse(content).is_none()
+    }
 
-        let content = content
-            .strip_prefix("\x01ACTION is ")?
-            .strip_suffix("\x01")?;
+    pub fn parse(content: &'a str) -> Option<Self> {
+        let content = content.strip_prefix(NP_PREFIX)?.strip_suffix("\x01")?;
         let map_link_markup_start = content.find(" [")?;
         let map_link_markup_end = content.rfind(']')?;
         if map_link_markup_end < map_link_markup_start {
@@ -77,5 +87,38 @@ impl<'a> NowPlayingMessage<'a> {
             beatmap_id,
             beatmap_set_id,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_link_without_a_difficulty_id_is_unreadable() {
+        let content = "\x01ACTION is listening to [https://osu.akatsuki.gg/beatmapsets/36323 Artist - Title]\x01";
+        assert!(NowPlayingMessage::is_unreadable(content));
+    }
+
+    #[test]
+    fn a_normal_np_is_readable() {
+        let content = "\x01ACTION is playing [https://osu.akatsuki.gg/beatmapsets/36323#/116128 Artist - Title [Insane]] +Hidden\x01";
+        assert!(!NowPlayingMessage::is_unreadable(content));
+        let np = NowPlayingMessage::parse(content).unwrap();
+        assert_eq!((np.beatmap_set_id, np.beatmap_id), (36323, 116128));
+    }
+
+    #[test]
+    fn another_action_message_is_no_np() {
+        assert!(!NowPlayingMessage::is_unreadable(
+            "\x01ACTION is playing outside\x01"
+        ));
+    }
+
+    #[test]
+    fn plain_text_is_no_np() {
+        assert!(!NowPlayingMessage::is_unreadable(
+            "is listening to [https://osu.akatsuki.gg/beatmapsets/36323 Artist - Title]"
+        ));
     }
 }
